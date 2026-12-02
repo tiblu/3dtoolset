@@ -1,0 +1,56 @@
+import { defineConfig } from 'vitest/config';
+import preact from '@preact/preset-vite';
+import { VitePWA } from 'vite-plugin-pwa';
+import { llmsTxt } from './src/core/tools.ts';
+
+// Static, client-side only. `base: './'` keeps every URL relative, so the same build works
+// on GitHub Pages under /<repo>/, on a custom domain, or opened from any static host.
+export default defineConfig({
+  base: './',
+  plugins: [
+    preact(),
+    {
+      // plain-text overview for AI agents, from the same tool list as the app
+      name: 'llms-txt',
+      generateBundle() { this.emitFile({ type: 'asset', fileName: 'llms.txt', source: llmsTxt() }); },
+    },
+    VitePWA({
+      registerType: 'autoUpdate',
+      injectRegister: 'auto',
+      manifest: {
+        name: '3D Toolset',
+        short_name: '3D Toolset',
+        description: 'Tools for 3D modelling and 3D printing. Everything runs on your device.',
+        theme_color: '#0E1013',
+        background_color: '#0E1013',
+        display: 'standalone',
+        start_url: './',
+        scope: './',
+        icons: [
+          { src: 'icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' },
+          { src: 'icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any maskable' },
+          { src: 'icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any maskable' },
+        ],
+      },
+      workbox: {
+        // the app shell and the mesh kernel are cached up front; the 23 MB STEP kernel
+        // is cached the first time someone exports STEP
+        globPatterns: ['**/*.{js,css,html,svg,png,wasm,webmanifest,woff2,txt}'],
+        globIgnores: ['**/replicad_single*.wasm'],
+        maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
+        runtimeCaching: [{
+          urlPattern: /replicad_single.*\.wasm$/,
+          handler: 'CacheFirst',
+          options: { cacheName: 'step-kernel', expiration: { maxEntries: 2 } },
+        }],
+      },
+    }),
+  ],
+  worker: { format: 'es' },
+  build: { target: 'es2022', chunkSizeWarningLimit: 1500 },
+  test: {
+    environment: 'node',
+    include: ['test/**/*.test.ts'],
+    testTimeout: 120_000,
+  },
+});

@@ -1,0 +1,1088 @@
+{
+ "cases": [
+  {
+   "input": {
+    "id_tol": 1,
+    "od_tol": 1,
+    "overrides": {},
+    "size": "70x70x4"
+   },
+   "output": {
+    "bump_interference": 0.5,
+    "bump_land": 1.5,
+    "bump_lead": 5.0,
+    "bump_prot": 2.0,
+    "bump_span_x": 64.0,
+    "bump_span_y": 64.0,
+    "defl_at_ID_max": 0.5,
+    "defl_at_ID_min": 1.5,
+    "fingers_x": {
+     "edge": 17.0,
+     "flat": 46.0,
+     "fw": 15.0,
+     "gap": 4.0,
+     "n": 2
+    },
+    "fingers_y": {
+     "edge": 17.0,
+     "flat": 46.0,
+     "fw": 15.0,
+     "gap": 4.0,
+     "n": 2
+    },
+    "head_chamfer": 1.0,
+    "head_corner_r": 8.0,
+    "head_overhang": 0.0,
+    "head_t": 3.0,
+    "head_x": 71.0,
+    "head_y": 71.0,
+    "plug_clearance": 0.5,
+    "plug_corner_r": 7.0,
+    "plug_len": 28.0,
+    "plug_wall": 1.8,
+    "plug_x": 60.0,
+    "plug_y": 60.0,
+    "root_strain": 0.008180785,
+    "slot_w": 1.5,
+    "tube_ID_max_x": 63.0,
+    "tube_ID_max_y": 63.0,
+    "tube_ID_min_x": 61.0,
+    "tube_ID_min_y": 61.0,
+    "tube_ID_tol": 1,
+    "tube_OD_max_x": 71.0,
+    "tube_OD_max_y": 71.0,
+    "tube_OD_tol": 1,
+    "tube_wall_nom": 4.0,
+    "tube_x": 70.0,
+    "tube_y": 70.0
+   },
+   "summary": "Tube 70x70x4: bore 61..63 x 61..63, outside up to 71 x 71\nPlug body 60.00 x 60.00, across bumps 64.00 x 64.00, head 71.00 x 71.00 x 3 thick\nPlug length 28, corner R7 (head R8)\nFingers per side: walls along X 2 x 15 wide, 4 centre gap; walls along Y 2 x 15 wide, 4 centre gap\nFinger deflection 0.50 (largest bore) .. 1.50 (smallest bore), root strain ~0.82 %"
+  },
+  {
+   "input": {
+    "id_tol": 1,
+    "od_tol": 1,
+    "overrides": {
+     "bump_interference": 0.7,
+     "plug_len": 28,
+     "plug_wall": 2.25
+    },
+    "size": "70x70x4"
+   },
+   "output": {
+    "bump_interference": 0.7,
+    "bump_land": 1.5,
+    "bump_lead": 5.0,
+    "bump_prot": 2.2,
+    "bump_span_x": 64.4,
+    "bump_span_y": 64.4,
+    "defl_at_ID_max": 0.7,
+    "defl_at_ID_min": 1.7,
+    "fingers_x": {
+     "edge": 17.0,
+     "flat": 46.0,
+     "fw": 15.0,
+     "gap": 4.0,
+     "n": 2
+    },
+    "fingers_y": {
+     "edge": 17.0,
+     "flat": 46.0,
+     "fw": 15.0,
+     "gap": 4.0,
+     "n": 2
+    },
+    "head_chamfer": 1.0,
+    "head_corner_r": 8.0,
+    "head_overhang": 0.0,
+    "head_t": 3.0,
+    "head_x": 71.0,
+    "head_y": 71.0,
+    "plug_clearance": 0.5,
+    "plug_corner_r": 7.0,
+    "plug_len": 28,
+    "plug_wall": 2.25,
+    "plug_x": 60.0,
+    "plug_y": 60.0,
+    "root_strain": 0.011589446,
+    "slot_w": 1.5,
+    "tube_ID_max_x": 63.0,
+    "tube_ID_max_y": 63.0,
+    "tube_ID_min_x": 61.0,
+    "tube_ID_min_y": 61.0,
+    "tube_ID_tol": 1,
+    "tube_OD_max_x": 71.0,
+    "tube_OD_max_y": 71.0,
+    "tube_OD_tol": 1,
+    "tube_wall_nom": 4.0,
+    "tube_x": 70.0,
+    "tube_y": 70.0
+   },
+   "summary": "Tube 70x70x4: bore 61..63 x 61..63, outside up to 71 x 71\nPlug body 60.00 x 60.00, across bumps 64.40 x 64.40, head 71.00 x 71.00 x 3 thick\nPlug length 28, corner R7 (head R8)\nFingers per side: walls along X 2 x 15 wide, 4 centre gap; walls along Y 2 x 15 wide, 4 centre gap\nFinger deflection 0.70 (largest bore) .. 1.70 (smallest bore), root strain ~1.16 %"
+  },
+  {
+   "input": {
+    "id_tol": 1,
+    "od_tol": 1,
+    "overrides": {
+     "plug_len": 30
+    },
+    "size": "70x70x4"
+   },
+   "output": {
+    "bump_interference": 0.5,
+    "bump_land": 1.5,
+    "bump_lead": 5.0,
+    "bump_prot": 2.0,
+    "bump_span_x": 64.0,
+    "bump_span_y": 64.0,
+    "defl_at_ID_max": 0.5,
+    "defl_at_ID_min": 1.5,
+    "fingers_x": {
+     "edge": 17.0,
+     "flat": 46.0,
+     "fw": 15.0,
+     "gap": 4.0,
+     "n": 2
+    },
+    "fingers_y": {
+     "edge": 17.0,
+     "flat": 46.0,
+     "fw": 15.0,
+     "gap": 4.0,
+     "n": 2
+    },
+    "head_chamfer": 1.0,
+    "head_corner_r": 8.0,
+    "head_overhang": 0.0,
+    "head_t": 3.0,
+    "head_x": 71.0,
+    "head_y": 71.0,
+    "plug_clearance": 0.5,
+    "plug_corner_r": 7.0,
+    "plug_len": 30,
+    "plug_wall": 1.8,
+    "plug_x": 60.0,
+    "plug_y": 60.0,
+    "root_strain": 0.006887023,
+    "slot_w": 1.5,
+    "tube_ID_max_x": 63.0,
+    "tube_ID_max_y": 63.0,
+    "tube_ID_min_x": 61.0,
+    "tube_ID_min_y": 61.0,
+    "tube_ID_tol": 1,
+    "tube_OD_max_x": 71.0,
+    "tube_OD_max_y": 71.0,
+    "tube_OD_tol": 1,
+    "tube_wall_nom": 4.0,
+    "tube_x": 70.0,
+    "tube_y": 70.0
+   },
+   "summary": "Tube 70x70x4: bore 61..63 x 61..63, outside up to 71 x 71\nPlug body 60.00 x 60.00, across bumps 64.00 x 64.00, head 71.00 x 71.00 x 3 thick\nPlug length 30, corner R7 (head R8)\nFingers per side: walls along X 2 x 15 wide, 4 centre gap; walls along Y 2 x 15 wide, 4 centre gap\nFinger deflection 0.50 (largest bore) .. 1.50 (smallest bore), root strain ~0.69 %"
+  },
+  {
+   "input": {
+    "id_tol": 1,
+    "od_tol": 1,
+    "overrides": {},
+    "size": "30x40x2"
+   },
+   "output": {
+    "bump_interference": 0.5,
+    "bump_land": 1.5,
+    "bump_lead": 5.0,
+    "bump_prot": 2.0,
+    "bump_span_x": 28.0,
+    "bump_span_y": 38.0,
+    "defl_at_ID_max": 0.5,
+    "defl_at_ID_min": 1.5,
+    "fingers_x": {
+     "edge": 4.7,
+     "flat": 16.0,
+     "fw": 9.4,
+     "gap": 0.0,
+     "n": 1
+    },
+    "fingers_y": {
+     "edge": 8.9,
+     "flat": 26.0,
+     "fw": 6.9,
+     "gap": 4.0,
+     "n": 2
+    },
+    "head_chamfer": 1.0,
+    "head_corner_r": 4.0,
+    "head_overhang": 0.0,
+    "head_t": 3.0,
+    "head_x": 31.0,
+    "head_y": 41.0,
+    "plug_clearance": 0.5,
+    "plug_corner_r": 4.0,
+    "plug_len": 27.0,
+    "plug_wall": 1.8,
+    "plug_x": 24.0,
+    "plug_y": 34.0,
+    "root_strain": 0.008968858,
+    "slot_w": 1.5,
+    "tube_ID_max_x": 27.0,
+    "tube_ID_max_y": 37.0,
+    "tube_ID_min_x": 25.0,
+    "tube_ID_min_y": 35.0,
+    "tube_ID_tol": 1,
+    "tube_OD_max_x": 31.0,
+    "tube_OD_max_y": 41.0,
+    "tube_OD_tol": 1,
+    "tube_wall_nom": 2.0,
+    "tube_x": 30.0,
+    "tube_y": 40.0
+   },
+   "summary": "Tube 30x40x2: bore 25..27 x 35..37, outside up to 31 x 41\nPlug body 24.00 x 34.00, across bumps 28.00 x 38.00, head 31.00 x 41.00 x 3 thick\nPlug length 27, corner R4 (head R4)\nFingers per side: walls along X 1 x 9.4 wide, no weld-seam gap; walls along Y 2 x 6.9 wide, 4 centre gap\nFinger deflection 0.50 (largest bore) .. 1.50 (smallest bore), root strain ~0.90 %"
+  },
+  {
+   "input": {
+    "id_tol": 1,
+    "od_tol": 1,
+    "overrides": {
+     "bump_interference": 0.7,
+     "plug_len": 27,
+     "plug_wall": 2.25
+    },
+    "size": "30x40x2"
+   },
+   "output": {
+    "bump_interference": 0.7,
+    "bump_land": 1.5,
+    "bump_lead": 5.0,
+    "bump_prot": 2.2,
+    "bump_span_x": 28.4,
+    "bump_span_y": 38.4,
+    "defl_at_ID_max": 0.7,
+    "defl_at_ID_min": 1.7,
+    "fingers_x": {
+     "edge": 4.7,
+     "flat": 16.0,
+     "fw": 9.4,
+     "gap": 0.0,
+     "n": 1
+    },
+    "fingers_y": {
+     "edge": 8.9,
+     "flat": 26.0,
+     "fw": 6.9,
+     "gap": 4.0,
+     "n": 2
+    },
+    "head_chamfer": 1.0,
+    "head_corner_r": 4.0,
+    "head_overhang": 0.0,
+    "head_t": 3.0,
+    "head_x": 31.0,
+    "head_y": 41.0,
+    "plug_clearance": 0.5,
+    "plug_corner_r": 4.0,
+    "plug_len": 27,
+    "plug_wall": 2.25,
+    "plug_x": 24.0,
+    "plug_y": 34.0,
+    "root_strain": 0.012705882,
+    "slot_w": 1.5,
+    "tube_ID_max_x": 27.0,
+    "tube_ID_max_y": 37.0,
+    "tube_ID_min_x": 25.0,
+    "tube_ID_min_y": 35.0,
+    "tube_ID_tol": 1,
+    "tube_OD_max_x": 31.0,
+    "tube_OD_max_y": 41.0,
+    "tube_OD_tol": 1,
+    "tube_wall_nom": 2.0,
+    "tube_x": 30.0,
+    "tube_y": 40.0
+   },
+   "summary": "Tube 30x40x2: bore 25..27 x 35..37, outside up to 31 x 41\nPlug body 24.00 x 34.00, across bumps 28.40 x 38.40, head 31.00 x 41.00 x 3 thick\nPlug length 27, corner R4 (head R4)\nFingers per side: walls along X 1 x 9.4 wide, no weld-seam gap; walls along Y 2 x 6.9 wide, 4 centre gap\nFinger deflection 0.70 (largest bore) .. 1.70 (smallest bore), root strain ~1.27 %"
+  },
+  {
+   "input": {
+    "id_tol": 1,
+    "od_tol": 1,
+    "overrides": {},
+    "size": "20x20x2"
+   },
+   "output": {
+    "bump_interference": 0.5,
+    "bump_land": 1.5,
+    "bump_lead": 5.0,
+    "bump_prot": 2.0,
+    "bump_span_x": 18.0,
+    "bump_span_y": 18.0,
+    "defl_at_ID_max": 0.5,
+    "defl_at_ID_min": 1.5,
+    "fingers_x": {
+     "edge": 2.0,
+     "flat": 6.0,
+     "fw": 4.0,
+     "gap": 0.0,
+     "n": 1
+    },
+    "fingers_y": {
+     "edge": 2.0,
+     "flat": 6.0,
+     "fw": 4.0,
+     "gap": 0.0,
+     "n": 1
+    },
+    "head_chamfer": 1.0,
+    "head_corner_r": 4.0,
+    "head_overhang": 0.0,
+    "head_t": 3.0,
+    "head_x": 21.0,
+    "head_y": 21.0,
+    "plug_clearance": 0.5,
+    "plug_corner_r": 4.0,
+    "plug_len": 27.0,
+    "plug_wall": 1.8,
+    "plug_x": 14.0,
+    "plug_y": 14.0,
+    "root_strain": 0.008968858,
+    "slot_w": 1.5,
+    "tube_ID_max_x": 17.0,
+    "tube_ID_max_y": 17.0,
+    "tube_ID_min_x": 15.0,
+    "tube_ID_min_y": 15.0,
+    "tube_ID_tol": 1,
+    "tube_OD_max_x": 21.0,
+    "tube_OD_max_y": 21.0,
+    "tube_OD_tol": 1,
+    "tube_wall_nom": 2.0,
+    "tube_x": 20.0,
+    "tube_y": 20.0
+   },
+   "summary": "Tube 20x20x2: bore 15..17 x 15..17, outside up to 21 x 21\nPlug body 14.00 x 14.00, across bumps 18.00 x 18.00, head 21.00 x 21.00 x 3 thick\nPlug length 27, corner R4 (head R4)\nFingers per side: walls along X 1 x 4 wide, no weld-seam gap; walls along Y 1 x 4 wide, no weld-seam gap\nFinger deflection 0.50 (largest bore) .. 1.50 (smallest bore), root strain ~0.90 %"
+  },
+  {
+   "input": {
+    "id_tol": 1,
+    "od_tol": 1,
+    "overrides": {},
+    "size": "25x25x2"
+   },
+   "output": {
+    "bump_interference": 0.5,
+    "bump_land": 1.5,
+    "bump_lead": 5.0,
+    "bump_prot": 2.0,
+    "bump_span_x": 23.0,
+    "bump_span_y": 23.0,
+    "defl_at_ID_max": 0.5,
+    "defl_at_ID_min": 1.5,
+    "fingers_x": {
+     "edge": 3.0,
+     "flat": 11.0,
+     "fw": 6.0,
+     "gap": 0.0,
+     "n": 1
+    },
+    "fingers_y": {
+     "edge": 3.0,
+     "flat": 11.0,
+     "fw": 6.0,
+     "gap": 0.0,
+     "n": 1
+    },
+    "head_chamfer": 1.0,
+    "head_corner_r": 4.0,
+    "head_overhang": 0.0,
+    "head_t": 3.0,
+    "head_x": 26.0,
+    "head_y": 26.0,
+    "plug_clearance": 0.5,
+    "plug_corner_r": 4.0,
+    "plug_len": 27.0,
+    "plug_wall": 1.8,
+    "plug_x": 19.0,
+    "plug_y": 19.0,
+    "root_strain": 0.008968858,
+    "slot_w": 1.5,
+    "tube_ID_max_x": 22.0,
+    "tube_ID_max_y": 22.0,
+    "tube_ID_min_x": 20.0,
+    "tube_ID_min_y": 20.0,
+    "tube_ID_tol": 1,
+    "tube_OD_max_x": 26.0,
+    "tube_OD_max_y": 26.0,
+    "tube_OD_tol": 1,
+    "tube_wall_nom": 2.0,
+    "tube_x": 25.0,
+    "tube_y": 25.0
+   },
+   "summary": "Tube 25x25x2: bore 20..22 x 20..22, outside up to 26 x 26\nPlug body 19.00 x 19.00, across bumps 23.00 x 23.00, head 26.00 x 26.00 x 3 thick\nPlug length 27, corner R4 (head R4)\nFingers per side: walls along X 1 x 6 wide, no weld-seam gap; walls along Y 1 x 6 wide, no weld-seam gap\nFinger deflection 0.50 (largest bore) .. 1.50 (smallest bore), root strain ~0.90 %"
+  },
+  {
+   "input": {
+    "id_tol": 1,
+    "od_tol": 1,
+    "overrides": {},
+    "size": "30x30x2"
+   },
+   "output": {
+    "bump_interference": 0.5,
+    "bump_land": 1.5,
+    "bump_lead": 5.0,
+    "bump_prot": 2.0,
+    "bump_span_x": 28.0,
+    "bump_span_y": 28.0,
+    "defl_at_ID_max": 0.5,
+    "defl_at_ID_min": 1.5,
+    "fingers_x": {
+     "edge": 4.7,
+     "flat": 16.0,
+     "fw": 9.4,
+     "gap": 0.0,
+     "n": 1
+    },
+    "fingers_y": {
+     "edge": 4.7,
+     "flat": 16.0,
+     "fw": 9.4,
+     "gap": 0.0,
+     "n": 1
+    },
+    "head_chamfer": 1.0,
+    "head_corner_r": 4.0,
+    "head_overhang": 0.0,
+    "head_t": 3.0,
+    "head_x": 31.0,
+    "head_y": 31.0,
+    "plug_clearance": 0.5,
+    "plug_corner_r": 4.0,
+    "plug_len": 27.0,
+    "plug_wall": 1.8,
+    "plug_x": 24.0,
+    "plug_y": 24.0,
+    "root_strain": 0.008968858,
+    "slot_w": 1.5,
+    "tube_ID_max_x": 27.0,
+    "tube_ID_max_y": 27.0,
+    "tube_ID_min_x": 25.0,
+    "tube_ID_min_y": 25.0,
+    "tube_ID_tol": 1,
+    "tube_OD_max_x": 31.0,
+    "tube_OD_max_y": 31.0,
+    "tube_OD_tol": 1,
+    "tube_wall_nom": 2.0,
+    "tube_x": 30.0,
+    "tube_y": 30.0
+   },
+   "summary": "Tube 30x30x2: bore 25..27 x 25..27, outside up to 31 x 31\nPlug body 24.00 x 24.00, across bumps 28.00 x 28.00, head 31.00 x 31.00 x 3 thick\nPlug length 27, corner R4 (head R4)\nFingers per side: walls along X 1 x 9.4 wide, no weld-seam gap; walls along Y 1 x 9.4 wide, no weld-seam gap\nFinger deflection 0.50 (largest bore) .. 1.50 (smallest bore), root strain ~0.90 %"
+  },
+  {
+   "input": {
+    "id_tol": 1,
+    "od_tol": 1,
+    "overrides": {},
+    "size": "40x40x2"
+   },
+   "output": {
+    "bump_interference": 0.5,
+    "bump_land": 1.5,
+    "bump_lead": 5.0,
+    "bump_prot": 2.0,
+    "bump_span_x": 38.0,
+    "bump_span_y": 38.0,
+    "defl_at_ID_max": 0.5,
+    "defl_at_ID_min": 1.5,
+    "fingers_x": {
+     "edge": 8.9,
+     "flat": 26.0,
+     "fw": 6.9,
+     "gap": 4.0,
+     "n": 2
+    },
+    "fingers_y": {
+     "edge": 8.9,
+     "flat": 26.0,
+     "fw": 6.9,
+     "gap": 4.0,
+     "n": 2
+    },
+    "head_chamfer": 1.0,
+    "head_corner_r": 4.0,
+    "head_overhang": 0.0,
+    "head_t": 3.0,
+    "head_x": 41.0,
+    "head_y": 41.0,
+    "plug_clearance": 0.5,
+    "plug_corner_r": 4.0,
+    "plug_len": 27.0,
+    "plug_wall": 1.8,
+    "plug_x": 34.0,
+    "plug_y": 34.0,
+    "root_strain": 0.008968858,
+    "slot_w": 1.5,
+    "tube_ID_max_x": 37.0,
+    "tube_ID_max_y": 37.0,
+    "tube_ID_min_x": 35.0,
+    "tube_ID_min_y": 35.0,
+    "tube_ID_tol": 1,
+    "tube_OD_max_x": 41.0,
+    "tube_OD_max_y": 41.0,
+    "tube_OD_tol": 1,
+    "tube_wall_nom": 2.0,
+    "tube_x": 40.0,
+    "tube_y": 40.0
+   },
+   "summary": "Tube 40x40x2: bore 35..37 x 35..37, outside up to 41 x 41\nPlug body 34.00 x 34.00, across bumps 38.00 x 38.00, head 41.00 x 41.00 x 3 thick\nPlug length 27, corner R4 (head R4)\nFingers per side: walls along X 2 x 6.9 wide, 4 centre gap; walls along Y 2 x 6.9 wide, 4 centre gap\nFinger deflection 0.50 (largest bore) .. 1.50 (smallest bore), root strain ~0.90 %"
+  },
+  {
+   "input": {
+    "id_tol": 1,
+    "od_tol": 1,
+    "overrides": {},
+    "size": "40x40x3"
+   },
+   "output": {
+    "bump_interference": 0.5,
+    "bump_land": 1.5,
+    "bump_lead": 5.0,
+    "bump_prot": 2.0,
+    "bump_span_x": 36.0,
+    "bump_span_y": 36.0,
+    "defl_at_ID_max": 0.5,
+    "defl_at_ID_min": 1.5,
+    "fingers_x": {
+     "edge": 6.6,
+     "flat": 21.0,
+     "fw": 13.2,
+     "gap": 0.0,
+     "n": 1
+    },
+    "fingers_y": {
+     "edge": 6.6,
+     "flat": 21.0,
+     "fw": 13.2,
+     "gap": 0.0,
+     "n": 1
+    },
+    "head_chamfer": 1.0,
+    "head_corner_r": 6.0,
+    "head_overhang": 0.0,
+    "head_t": 3.0,
+    "head_x": 41.0,
+    "head_y": 41.0,
+    "plug_clearance": 0.5,
+    "plug_corner_r": 5.5,
+    "plug_len": 27.0,
+    "plug_wall": 1.8,
+    "plug_x": 32.0,
+    "plug_y": 32.0,
+    "root_strain": 0.008968858,
+    "slot_w": 1.5,
+    "tube_ID_max_x": 35.0,
+    "tube_ID_max_y": 35.0,
+    "tube_ID_min_x": 33.0,
+    "tube_ID_min_y": 33.0,
+    "tube_ID_tol": 1,
+    "tube_OD_max_x": 41.0,
+    "tube_OD_max_y": 41.0,
+    "tube_OD_tol": 1,
+    "tube_wall_nom": 3.0,
+    "tube_x": 40.0,
+    "tube_y": 40.0
+   },
+   "summary": "Tube 40x40x3: bore 33..35 x 33..35, outside up to 41 x 41\nPlug body 32.00 x 32.00, across bumps 36.00 x 36.00, head 41.00 x 41.00 x 3 thick\nPlug length 27, corner R5.5 (head R6)\nFingers per side: walls along X 1 x 13.2 wide, no weld-seam gap; walls along Y 1 x 13.2 wide, no weld-seam gap\nFinger deflection 0.50 (largest bore) .. 1.50 (smallest bore), root strain ~0.90 %"
+  },
+  {
+   "input": {
+    "id_tol": 1,
+    "od_tol": 1,
+    "overrides": {
+     "fingers_per_side": 2
+    },
+    "size": "40x40x3"
+   },
+   "output": {
+    "bump_interference": 0.5,
+    "bump_land": 1.5,
+    "bump_lead": 5.0,
+    "bump_prot": 2.0,
+    "bump_span_x": 36.0,
+    "bump_span_y": 36.0,
+    "defl_at_ID_max": 0.5,
+    "defl_at_ID_min": 1.5,
+    "fingers_x": {
+     "edge": 6.6,
+     "flat": 21.0,
+     "fw": 4.6,
+     "gap": 4.0,
+     "n": 2
+    },
+    "fingers_y": {
+     "edge": 6.6,
+     "flat": 21.0,
+     "fw": 4.6,
+     "gap": 4.0,
+     "n": 2
+    },
+    "head_chamfer": 1.0,
+    "head_corner_r": 6.0,
+    "head_overhang": 0.0,
+    "head_t": 3.0,
+    "head_x": 41.0,
+    "head_y": 41.0,
+    "plug_clearance": 0.5,
+    "plug_corner_r": 5.5,
+    "plug_len": 27.0,
+    "plug_wall": 1.8,
+    "plug_x": 32.0,
+    "plug_y": 32.0,
+    "root_strain": 0.008968858,
+    "slot_w": 1.5,
+    "tube_ID_max_x": 35.0,
+    "tube_ID_max_y": 35.0,
+    "tube_ID_min_x": 33.0,
+    "tube_ID_min_y": 33.0,
+    "tube_ID_tol": 1,
+    "tube_OD_max_x": 41.0,
+    "tube_OD_max_y": 41.0,
+    "tube_OD_tol": 1,
+    "tube_wall_nom": 3.0,
+    "tube_x": 40.0,
+    "tube_y": 40.0
+   },
+   "summary": "Tube 40x40x3: bore 33..35 x 33..35, outside up to 41 x 41\nPlug body 32.00 x 32.00, across bumps 36.00 x 36.00, head 41.00 x 41.00 x 3 thick\nPlug length 27, corner R5.5 (head R6)\nFingers per side: walls along X 2 x 4.6 wide, 4 centre gap; walls along Y 2 x 4.6 wide, 4 centre gap\nFinger deflection 0.50 (largest bore) .. 1.50 (smallest bore), root strain ~0.90 %"
+  },
+  {
+   "input": {
+    "id_tol": 1,
+    "od_tol": 0.5,
+    "overrides": {},
+    "size": "50x50x2,5"
+   },
+   "output": {
+    "bump_interference": 0.5,
+    "bump_land": 1.5,
+    "bump_lead": 5.0,
+    "bump_prot": 2.0,
+    "bump_span_x": 47.0,
+    "bump_span_y": 47.0,
+    "defl_at_ID_max": 0.5,
+    "defl_at_ID_min": 1.5,
+    "fingers_x": {
+     "edge": 12.0,
+     "flat": 33.5,
+     "fw": 10.0,
+     "gap": 4.0,
+     "n": 2
+    },
+    "fingers_y": {
+     "edge": 12.0,
+     "flat": 33.5,
+     "fw": 10.0,
+     "gap": 4.0,
+     "n": 2
+    },
+    "head_chamfer": 1.0,
+    "head_corner_r": 5.0,
+    "head_overhang": 0.0,
+    "head_t": 3.0,
+    "head_x": 50.5,
+    "head_y": 50.5,
+    "plug_clearance": 0.5,
+    "plug_corner_r": 4.75,
+    "plug_len": 27.0,
+    "plug_wall": 1.8,
+    "plug_x": 43.0,
+    "plug_y": 43.0,
+    "root_strain": 0.008968858,
+    "slot_w": 1.5,
+    "tube_ID_max_x": 46.0,
+    "tube_ID_max_y": 46.0,
+    "tube_ID_min_x": 44.0,
+    "tube_ID_min_y": 44.0,
+    "tube_ID_tol": 1,
+    "tube_OD_max_x": 50.5,
+    "tube_OD_max_y": 50.5,
+    "tube_OD_tol": 0.5,
+    "tube_wall_nom": 2.5,
+    "tube_x": 50.0,
+    "tube_y": 50.0
+   },
+   "summary": "Tube 50x50x2.5: bore 44..46 x 44..46, outside up to 50.5 x 50.5\nPlug body 43.00 x 43.00, across bumps 47.00 x 47.00, head 50.50 x 50.50 x 3 thick\nPlug length 27, corner R4.75 (head R5)\nFingers per side: walls along X 2 x 10 wide, 4 centre gap; walls along Y 2 x 10 wide, 4 centre gap\nFinger deflection 0.50 (largest bore) .. 1.50 (smallest bore), root strain ~0.90 %"
+  },
+  {
+   "input": {
+    "id_tol": 1,
+    "od_tol": 1,
+    "overrides": {
+     "bump_interference": 0.7,
+     "plug_len": 30
+    },
+    "size": "60x60x3"
+   },
+   "output": {
+    "bump_interference": 0.7,
+    "bump_land": 1.5,
+    "bump_lead": 5.0,
+    "bump_prot": 2.2,
+    "bump_span_x": 56.4,
+    "bump_span_y": 56.4,
+    "defl_at_ID_max": 0.7,
+    "defl_at_ID_min": 1.7,
+    "fingers_x": {
+     "edge": 15.1,
+     "flat": 41.0,
+     "fw": 13.1,
+     "gap": 4.0,
+     "n": 2
+    },
+    "fingers_y": {
+     "edge": 15.1,
+     "flat": 41.0,
+     "fw": 13.1,
+     "gap": 4.0,
+     "n": 2
+    },
+    "head_chamfer": 1.0,
+    "head_corner_r": 6.0,
+    "head_overhang": 0.0,
+    "head_t": 3.0,
+    "head_x": 61.0,
+    "head_y": 61.0,
+    "plug_clearance": 0.5,
+    "plug_corner_r": 5.5,
+    "plug_len": 30,
+    "plug_wall": 1.8,
+    "plug_x": 52.0,
+    "plug_y": 52.0,
+    "root_strain": 0.007805293,
+    "slot_w": 1.5,
+    "tube_ID_max_x": 55.0,
+    "tube_ID_max_y": 55.0,
+    "tube_ID_min_x": 53.0,
+    "tube_ID_min_y": 53.0,
+    "tube_ID_tol": 1,
+    "tube_OD_max_x": 61.0,
+    "tube_OD_max_y": 61.0,
+    "tube_OD_tol": 1,
+    "tube_wall_nom": 3.0,
+    "tube_x": 60.0,
+    "tube_y": 60.0
+   },
+   "summary": "Tube 60x60x3: bore 53..55 x 53..55, outside up to 61 x 61\nPlug body 52.00 x 52.00, across bumps 56.40 x 56.40, head 61.00 x 61.00 x 3 thick\nPlug length 30, corner R5.5 (head R6)\nFingers per side: walls along X 2 x 13.1 wide, 4 centre gap; walls along Y 2 x 13.1 wide, 4 centre gap\nFinger deflection 0.70 (largest bore) .. 1.70 (smallest bore), root strain ~0.78 %"
+  },
+  {
+   "input": {
+    "id_tol": 1,
+    "od_tol": 1,
+    "overrides": {},
+    "size": "80x80x5"
+   },
+   "output": {
+    "bump_interference": 0.5,
+    "bump_land": 1.5,
+    "bump_lead": 5.0,
+    "bump_prot": 2.0,
+    "bump_span_x": 72.0,
+    "bump_span_y": 72.0,
+    "defl_at_ID_max": 0.5,
+    "defl_at_ID_min": 1.5,
+    "fingers_x": {
+     "edge": 19.5,
+     "flat": 51.0,
+     "fw": 17.5,
+     "gap": 4.0,
+     "n": 2
+    },
+    "fingers_y": {
+     "edge": 19.5,
+     "flat": 51.0,
+     "fw": 17.5,
+     "gap": 4.0,
+     "n": 2
+    },
+    "head_chamfer": 1.0,
+    "head_corner_r": 10.0,
+    "head_overhang": 0.0,
+    "head_t": 3.0,
+    "head_x": 81.0,
+    "head_y": 81.0,
+    "plug_clearance": 0.5,
+    "plug_corner_r": 8.5,
+    "plug_len": 32.0,
+    "plug_wall": 1.8,
+    "plug_x": 68.0,
+    "plug_y": 68.0,
+    "root_strain": 0.005877551,
+    "slot_w": 1.5,
+    "tube_ID_max_x": 71.0,
+    "tube_ID_max_y": 71.0,
+    "tube_ID_min_x": 69.0,
+    "tube_ID_min_y": 69.0,
+    "tube_ID_tol": 1,
+    "tube_OD_max_x": 81.0,
+    "tube_OD_max_y": 81.0,
+    "tube_OD_tol": 1,
+    "tube_wall_nom": 5.0,
+    "tube_x": 80.0,
+    "tube_y": 80.0
+   },
+   "summary": "Tube 80x80x5: bore 69..71 x 69..71, outside up to 81 x 81\nPlug body 68.00 x 68.00, across bumps 72.00 x 72.00, head 81.00 x 81.00 x 3 thick\nPlug length 32, corner R8.5 (head R10)\nFingers per side: walls along X 2 x 17.5 wide, 4 centre gap; walls along Y 2 x 17.5 wide, 4 centre gap\nFinger deflection 0.50 (largest bore) .. 1.50 (smallest bore), root strain ~0.59 %"
+  },
+  {
+   "input": {
+    "id_tol": 1,
+    "od_tol": 1,
+    "overrides": {},
+    "size": "100x50x3"
+   },
+   "output": {
+    "bump_interference": 0.5,
+    "bump_land": 1.5,
+    "bump_lead": 5.0,
+    "bump_prot": 2.0,
+    "bump_span_x": 96.0,
+    "bump_span_y": 46.0,
+    "defl_at_ID_max": 0.5,
+    "defl_at_ID_min": 1.5,
+    "fingers_x": {
+     "edge": 22.0,
+     "flat": 81.0,
+     "fw": 20.0,
+     "gap": 4.0,
+     "n": 2
+    },
+    "fingers_y": {
+     "edge": 10.8,
+     "flat": 31.0,
+     "fw": 8.8,
+     "gap": 4.0,
+     "n": 2
+    },
+    "head_chamfer": 1.0,
+    "head_corner_r": 6.0,
+    "head_overhang": 0.0,
+    "head_t": 4.0,
+    "head_x": 101.0,
+    "head_y": 51.0,
+    "plug_clearance": 0.5,
+    "plug_corner_r": 5.5,
+    "plug_len": 40.0,
+    "plug_wall": 1.8,
+    "plug_x": 92.0,
+    "plug_y": 42.0,
+    "root_strain": 0.003452501,
+    "slot_w": 1.5,
+    "tube_ID_max_x": 95.0,
+    "tube_ID_max_y": 45.0,
+    "tube_ID_min_x": 93.0,
+    "tube_ID_min_y": 43.0,
+    "tube_ID_tol": 1,
+    "tube_OD_max_x": 101.0,
+    "tube_OD_max_y": 51.0,
+    "tube_OD_tol": 1,
+    "tube_wall_nom": 3.0,
+    "tube_x": 100.0,
+    "tube_y": 50.0
+   },
+   "summary": "Tube 100x50x3: bore 93..95 x 43..45, outside up to 101 x 51\nPlug body 92.00 x 42.00, across bumps 96.00 x 46.00, head 101.00 x 51.00 x 4 thick\nPlug length 40, corner R5.5 (head R6)\nFingers per side: walls along X 2 x 20 wide, 4 centre gap; walls along Y 2 x 8.8 wide, 4 centre gap\nFinger deflection 0.50 (largest bore) .. 1.50 (smallest bore), root strain ~0.35 %"
+  },
+  {
+   "input": {
+    "id_tol": 0.5,
+    "od_tol": 0.5,
+    "overrides": {},
+    "size": "120x120x6"
+   },
+   "output": {
+    "bump_interference": 0.5,
+    "bump_land": 1.5,
+    "bump_lead": 5.0,
+    "bump_prot": 1.5,
+    "bump_span_x": 109.5,
+    "bump_span_y": 109.5,
+    "defl_at_ID_max": 0.5,
+    "defl_at_ID_min": 1.0,
+    "fingers_x": {
+     "edge": 22.0,
+     "flat": 86.5,
+     "fw": 20.0,
+     "gap": 4.0,
+     "n": 2
+    },
+    "fingers_y": {
+     "edge": 22.0,
+     "flat": 86.5,
+     "fw": 20.0,
+     "gap": 4.0,
+     "n": 2
+    },
+    "head_chamfer": 1.0,
+    "head_corner_r": 12.0,
+    "head_overhang": 0.0,
+    "head_t": 5.0,
+    "head_x": 120.5,
+    "head_y": 120.5,
+    "plug_clearance": 0.5,
+    "plug_corner_r": 10.0,
+    "plug_len": 40.0,
+    "plug_wall": 1.8,
+    "plug_x": 106.5,
+    "plug_y": 106.5,
+    "root_strain": 0.002301668,
+    "slot_w": 1.5,
+    "tube_ID_max_x": 108.5,
+    "tube_ID_max_y": 108.5,
+    "tube_ID_min_x": 107.5,
+    "tube_ID_min_y": 107.5,
+    "tube_ID_tol": 0.5,
+    "tube_OD_max_x": 120.5,
+    "tube_OD_max_y": 120.5,
+    "tube_OD_tol": 0.5,
+    "tube_wall_nom": 6.0,
+    "tube_x": 120.0,
+    "tube_y": 120.0
+   },
+   "summary": "Tube 120x120x6: bore 107.5..108.5 x 107.5..108.5, outside up to 120.5 x 120.5\nPlug body 106.50 x 106.50, across bumps 109.50 x 109.50, head 120.50 x 120.50 x 5 thick\nPlug length 40, corner R10 (head R12)\nFingers per side: walls along X 2 x 20 wide, 4 centre gap; walls along Y 2 x 20 wide, 4 centre gap\nFinger deflection 0.50 (largest bore) .. 1.00 (smallest bore), root strain ~0.23 %"
+  },
+  {
+   "input": {
+    "id_tol": 1,
+    "od_tol": 1,
+    "overrides": {},
+    "size": "70x4"
+   },
+   "output": {
+    "bump_interference": 0.5,
+    "bump_land": 1.5,
+    "bump_lead": 5.0,
+    "bump_prot": 2.0,
+    "bump_span_x": 64.0,
+    "bump_span_y": 64.0,
+    "defl_at_ID_max": 0.5,
+    "defl_at_ID_min": 1.5,
+    "fingers_x": {
+     "edge": 17.0,
+     "flat": 46.0,
+     "fw": 15.0,
+     "gap": 4.0,
+     "n": 2
+    },
+    "fingers_y": {
+     "edge": 17.0,
+     "flat": 46.0,
+     "fw": 15.0,
+     "gap": 4.0,
+     "n": 2
+    },
+    "head_chamfer": 1.0,
+    "head_corner_r": 8.0,
+    "head_overhang": 0.0,
+    "head_t": 3.0,
+    "head_x": 71.0,
+    "head_y": 71.0,
+    "plug_clearance": 0.5,
+    "plug_corner_r": 7.0,
+    "plug_len": 28.0,
+    "plug_wall": 1.8,
+    "plug_x": 60.0,
+    "plug_y": 60.0,
+    "root_strain": 0.008180785,
+    "slot_w": 1.5,
+    "tube_ID_max_x": 63.0,
+    "tube_ID_max_y": 63.0,
+    "tube_ID_min_x": 61.0,
+    "tube_ID_min_y": 61.0,
+    "tube_ID_tol": 1,
+    "tube_OD_max_x": 71.0,
+    "tube_OD_max_y": 71.0,
+    "tube_OD_tol": 1,
+    "tube_wall_nom": 4.0,
+    "tube_x": 70.0,
+    "tube_y": 70.0
+   },
+   "summary": "Tube 70x70x4: bore 61..63 x 61..63, outside up to 71 x 71\nPlug body 60.00 x 60.00, across bumps 64.00 x 64.00, head 71.00 x 71.00 x 3 thick\nPlug length 28, corner R7 (head R8)\nFingers per side: walls along X 2 x 15 wide, 4 centre gap; walls along Y 2 x 15 wide, 4 centre gap\nFinger deflection 0.50 (largest bore) .. 1.50 (smallest bore), root strain ~0.82 %"
+  },
+  {
+   "error": "Cannot build this cap:\n  - tube too small for flexible fingers along X (flat side of plug only 2.0 mm); try a smaller plug_corner_r or slot_w with --set\n  - tube too small for flexible fingers along Y (flat side of plug only 2.0 mm); try a smaller plug_corner_r or slot_w with --set",
+   "input": {
+    "id_tol": 1,
+    "od_tol": 1,
+    "overrides": {},
+    "size": "16x16x2"
+   }
+  },
+  {
+   "error": "Cannot build this cap:\n  - plug_corner_r must be larger than plug_wall",
+   "input": {
+    "id_tol": 1,
+    "od_tol": 1,
+    "overrides": {
+     "plug_corner_r": 1.5
+    },
+    "size": "40x40x2"
+   }
+  },
+  {
+   "error": "Cannot build this cap:\n  - plug_len too short for the bump",
+   "input": {
+    "id_tol": 1,
+    "od_tol": 1,
+    "overrides": {
+     "plug_len": 6
+    },
+    "size": "40x40x2"
+   }
+  },
+  {
+   "error": "math domain error",
+   "input": {
+    "id_tol": 1,
+    "od_tol": 1,
+    "overrides": {
+     "bump_interference": -2
+    },
+    "size": "40x40x2"
+   }
+  },
+  {
+   "error": "fingers_per_side must be 1 or 2",
+   "input": {
+    "id_tol": 1,
+    "od_tol": 1,
+    "overrides": {
+     "fingers_per_side": 3
+    },
+    "size": "40x40x2"
+   }
+  },
+  {
+   "error": "Unknown parameter(s): no_such_param. Allowed: bump_interference, bump_land, bump_lead, center_gap, corner_land, finger_w, fingers_per_side, head_chamfer, head_corner_r, head_overhang, head_t, plug_clearance, plug_corner_r, plug_len, plug_wall, slot_w, tube_ID_tol, tube_OD_tol, tube_wall_nom",
+   "input": {
+    "id_tol": 1,
+    "od_tol": 1,
+    "overrides": {
+     "no_such_param": 1
+    },
+    "size": "40x40x2"
+   }
+  },
+  {
+   "error": "could not convert string to float: '70-70-4'",
+   "input": {
+    "id_tol": 1,
+    "od_tol": 1,
+    "overrides": {},
+    "size": "70-70-4"
+   }
+  },
+  {
+   "error": "Wall must be > 0 and smaller than half the outside size",
+   "input": {
+    "id_tol": 1,
+    "od_tol": 1,
+    "overrides": {},
+    "size": "40x40x25"
+   }
+  }
+ ],
+ "source": "resources/TubeEndCap_70x70/reference_cadquery.py"
+}

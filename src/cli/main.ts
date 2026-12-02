@@ -1,0 +1,304 @@
+/**
+ * 3dtoolset: the command-line twin of the web app. Same core code, same WASM kernels,
+ * so the files and numbers are the same as in the browser.
+ */
+import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { basename, dirname, extname, join, resolve as resolvePath } from 'node:path';
+import { createRequire } from 'node:module';
+import { parseArgs } from 'node:util';
+import { TOOLS } from '../core/tools.ts';
+import { DEFAULT_SETTINGS, fromOptions, resolve, TOOL_SLUG } from '../core/endcap/settings.ts';
+import { ALLOWED_OVERRIDES } from '../core/endcap/sizing.ts';
+import { MATERIALS } from '../core/endcap/materials.ts';
+import { appLink, endCapReport } from '../core/endcap/report.ts';
+import { buildCap } from '../core/endcap/geometry.ts';
+import { toBinarySTL } from '../core/mesh/stl.ts';
+import { to3MF } from '../core/mesh/threemf.ts';
+import { planSvg, sectionSvg } from '../core/endcap/drawing.ts';
+import { GcodeParser } from '../core/gcode/parser.ts';
+import { summarize, formatDuration } from '../core/gcode/summary.ts';
+import { layerSvg } from '../core/gcode/render.ts';
+import { sampleGcode } from '../core/gcode/sample.ts';
+import { unzipGcode3mf } from '../core/gcode/archive.ts';
+
+const VERSION = '0.1.0';
+const EXIT_OK = 0, EXIT_BUILD = 1, EXIT_INPUT = 2;
+
+class CliError extends Error {
+  code: number;
+  constructor(message: string, code = EXIT_INPUT) { super(message); this.code = code; }
+}
+
+const out = (s: string) => process.stdout.write(s.endsWith('\n') ? s : s + '\n');
+const err = (s: string) => process.stderr.write(s.endsWith('\n') ? s : s + '\n');
+
+const MAIN_HELP = `3dtoolset ${VERSION}: tools for 3D modelling and 3D printing, from the command line.
+The same tools run in the browser at https://tiblu.github.io/3dtoolset/
+
+Usage:
+  npx 3dtoolset <tool> [options]
+  npx 3dtoolset --list          tools, one per line, with what they do
+  npx 3dtoolset <tool> --help   options and examples for one tool
+
+Tools:
+${TOOLS.filter((t) => t.cli).map((t) => `  ${t.cli!.command.padEnd(22)}${t.cli!.summary}`).join('\n')}
+
+Every tool: --json prints a machine-readable result on stdout. Exit codes: 0 ok,
+1 the input is valid but can't be built, 2 the input can't be read.`;
+
+const ENDCAP_HELP = `npx 3dtoolset ${TOOL_SLUG} [options]
+
+Makes a push-in end cap for square or rectangular tube, as STL, 3MF or STEP. The fingers
+grip the bore across the whole tolerance range; the numbers are the same as in the app.
+
+Options (same names as the app link):
+  --size SIZE        tube outside x outside x wall in mm: 70x70x4, 30x40x2, 70x4 (square),
+                     separators x X × *, decimal comma ok. Default ${DEFAULT_SETTINGS.size}
+  --tol T            tolerance ± in mm, outside,inside or one value for both. Default 1
+  --od-tol T         outside tolerance only
+  --id-tol T         inside (bore) tolerance only
+  --material M       ${MATERIALS.map((m) => m.key).join(' | ')} (default ${DEFAULT_SETTINGS.material}). Sets the strain limit
+  --fit F            stiff | standard (default stiff; falls back to standard when the
+                     material can't take stiff)
+  --set KEY=VALUE    advanced value, repeatable: ${ALLOWED_OVERRIDES.join(', ')}
+  --format LIST      stl,3mf,step (comma separated). Default stl
+  --out PATH         directory, or a file name when one format is asked. Default .
+  --name NAME        base file name. Default TubeEndCap_<size>[_stiff][_custom][_material]
+  --drawing          also write the dimension drawings: <name>_plan.svg, <name>_section.svg
+  --json             print the result as JSON (numbers, warnings, files written)
+  --dry-run          numbers only, write no files
+  --url              print the app link for these settings and exit
+
+Examples:
+  npx 3dtoolset ${TOOL_SLUG} --size 70x70x4
+  npx 3dtoolset ${TOOL_SLUG} --size 30x40x2 --tol 0.5,1 --material asa --format stl,step --out caps/
+  npx 3dtoolset ${TOOL_SLUG} --size 70x70x4 --material pla --set plug_len=30 --dry-run --json`;
+
+const GCODE_HELP = `npx 3dtoolset gcode-info FILE [options]
+
+Reads a G-code file (.gcode, .gco, .g or .gcode.3mf) and reports what the viewer shows:
+layers, size, print time (slicer comment, or an estimate), filament, feature mix, speeds.
+
+Options:
+  --json             print the summary as JSON
+  --layers           include per-layer numbers (time, filament, moves) in the JSON
+  --svg-layer N      write layer N (1 = first) seen from above as SVG; 'all' writes every layer
+  --travel           draw travel moves in the SVG
+  --out PATH         SVG file, or a directory for --svg-layer all. Default layer-N.svg
+  --sample           use the built-in sample print instead of FILE
+
+Examples:
+  npx 3dtoolset gcode-info print.gcode
+  npx 3dtoolset gcode-info print.gcode --json --layers
+  npx 3dtoolset gcode-info print.gcode --svg-layer 1 --out first-layer.svg`;
+
+function parse<O extends NonNullable<Parameters<typeof parseArgs>[0]>['options']>(argv: string[], options: O) {
+  try {
+    return parseArgs({ args: argv, options, allowPositionals: true, strict: true });
+  } catch (e) {
+    throw new CliError(`${(e as Error).message}. See --help.`);
+  }
+}
+
+async function loadManifold() {
+  const { default: Module } = await import('manifold-3d');
+  const wasm = await Module();
+  wasm.setup();
+  return wasm;
+}
+
+async function loadStep() {
+  const [{ default: opencascade }, replicad, step] = await Promise.all([
+    import('replicad-opencascadejs'), import('replicad'), import('../core/endcap/step.ts'),
+  ]);
+  const require = createRequire(import.meta.url);
+  const wasmPath = require.resolve('replicad-opencascadejs/wasm');
+  // OpenCascade prints its STEP writer log on stdout; keep stdout clean for --json
+  const OC = await (opencascade as unknown as (o: object) => Promise<unknown>)({ locateFile: () => wasmPath, print: () => {}, printErr: () => {} });
+  replicad.setOC(OC as Parameters<typeof replicad.setOC>[0]);
+  return step;
+}
+
+function writeFile(path: string, data: Uint8Array | string) {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, data);
+}
+
+async function endCap(argv: string[]): Promise<number> {
+  const { values } = parse(argv, {
+    size: { type: 'string' }, tol: { type: 'string' }, 'od-tol': { type: 'string' }, 'id-tol': { type: 'string' },
+    material: { type: 'string' }, mat: { type: 'string' }, fit: { type: 'string' }, set: { type: 'string', multiple: true },
+    format: { type: 'string', default: 'stl' }, out: { type: 'string', default: '.' }, name: { type: 'string' },
+    json: { type: 'boolean' }, 'dry-run': { type: 'boolean' }, url: { type: 'boolean' }, drawing: { type: 'boolean' },
+    help: { type: 'boolean', short: 'h' },
+  });
+  if (values.help) { out(ENDCAP_HELP); return EXIT_OK; }
+  const json = !!values.json;
+
+  const opts: Record<string, string> = {};
+  for (const k of ['size', 'tol', 'od-tol', 'id-tol', 'material', 'mat', 'fit'] as const) {
+    const v = values[k]; if (typeof v === 'string') opts[k] = v;
+  }
+  for (const kv of (values.set as string[] | undefined) ?? []) {
+    const i = kv.indexOf('=');
+    if (i < 1) throw new CliError(`--set needs KEY=VALUE, got '${kv}'`);
+    const key = kv.slice(0, i).trim();
+    if (!ALLOWED_OVERRIDES.includes(key)) throw new CliError(`Unknown parameter '${key}' in --set. Allowed: ${ALLOWED_OVERRIDES.join(', ')}`);
+    opts[key] = kv.slice(i + 1);
+  }
+  const formats = String(values.format).split(',').map((f) => f.trim().toLowerCase()).filter(Boolean);
+  for (const f of formats) if (!['stl', '3mf', 'step'].includes(f)) throw new CliError(`Unknown format '${f}'. Use stl, 3mf, step`);
+
+  const { settings, errors } = fromOptions(opts);
+  if (errors.length) throw new CliError(errors.join('\n'));
+  const r = resolve(settings);
+
+  if (values.url) { out(appLink({ settings })); return EXIT_OK; }
+
+  if (!r.ok) {
+    const code = r.kind === 'input' ? EXIT_INPUT : EXIT_BUILD;
+    if (json) out(JSON.stringify({ tool: TOOL_SLUG, ok: false, error: { kind: r.kind, field: r.field, message: r.message, reasons: r.reasons } }, null, 2));
+    else err([r.message + (r.reasons.length ? ':' : ''), ...r.reasons.map((x) => `  - ${x}`)].join('\n'));
+    return code;
+  }
+
+  const wasm = await loadManifold();
+  const mesh = buildCap(wasm, r.p);
+  const report = endCapReport(r, mesh.volume, formats);
+  const files: string[] = [];
+
+  if (!values['dry-run']) {
+    const name = (values.name as string | undefined) ?? r.fileName;
+    const outArg = String(values.out);
+    const asFile = formats.length === 1 && extname(outArg) !== '' && !(existsDir(outArg));
+    const target = (ext: string) => (asFile ? resolvePath(outArg) : resolvePath(outArg, `${name}.${ext}`));
+    for (const f of formats) {
+      let data: Uint8Array;
+      if (f === 'stl') data = toBinarySTL(mesh, `${name} made with 3D Toolset`);
+      else if (f === '3mf') data = to3MF(mesh, { title: name, description: report.printing.advice.join('\n') });
+      else data = (await (await loadStep()).capToStep(r.p)).step;
+      const path = target(f);
+      writeFile(path, data);
+      files.push(path);
+    }
+    if (values.drawing) {
+      const dir = asFile ? dirname(resolvePath(outArg)) : resolvePath(outArg);
+      for (const [suffix, svg] of [['plan', planSvg(r.p)], ['section', sectionSvg(r.p)]] as const) {
+        const path = join(dir, `${name}_${suffix}.svg`);
+        writeFile(path, standaloneSvg(svg));
+        files.push(path);
+      }
+    }
+  }
+
+  if (json) {
+    out(JSON.stringify({ ...report, files }, null, 2));
+  } else {
+    const p = r.p;
+    out(`${r.fileName}: ${r.grip}, ${r.material.name}`);
+    out(`  overall ${report.cap.overall.x} x ${report.cap.overall.y} x ${report.cap.overall.z} mm, plug length ${p.plug_len}, across bumps ${report.cap.acrossBumps.x} x ${report.cap.acrossBumps.y}`);
+    out(`  fits bore ${report.fit.bore.x.join('..')} x ${report.fit.bore.y.join('..')}, covers outside up to ${report.fit.coversOutsideUpTo.x} x ${report.fit.coversOutsideUpTo.y}`);
+    out(`  finger strain ${report.strain.percent} % (limit ${report.strain.limitPercent} % for ${r.material.name}: ${r.strainOk ? 'OK' : 'too high'})`);
+    out(`  ${report.printing.advice.join('\n  ')}`);
+    if (r.stiffBlocked) out(`  note: ${report.stiffNotAllowed}`);
+    for (const w of r.notices) out(`  ${w.level}: ${w.title}. ${w.text}${w.fixes.length ? ` Fixes: ${w.fixes.map((f) => f.label).join('; ')}` : ''}`);
+    for (const f of files) out(`  wrote ${f}`);
+  }
+  return EXIT_OK;
+}
+
+function existsDir(p: string) {
+  try { return statSync(p).isDirectory(); } catch { return false; }
+}
+
+function standaloneSvg(svg: string) {
+  // the drawing uses the app's dark sheet colours; give it a background when opened on its own
+  return svg.replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" style="background:#15181D" ').replace(/ style="display: block; max-width: \d+px"/, '');
+}
+
+async function gcodeInfo(argv: string[]): Promise<number> {
+  const { values, positionals } = parse(argv, {
+    json: { type: 'boolean' }, layers: { type: 'boolean' }, 'svg-layer': { type: 'string' }, travel: { type: 'boolean' },
+    out: { type: 'string' }, sample: { type: 'boolean' }, help: { type: 'boolean', short: 'h' },
+  });
+  if (values.help) { out(GCODE_HELP); return EXIT_OK; }
+  const file = positionals[0];
+  if (!file && !values.sample) throw new CliError('Give a G-code file, or --sample. See --help.');
+  const parser = new GcodeParser();
+  let name: string;
+  if (values.sample) {
+    parser.push(sampleGcode());
+    name = 'sample.gcode';
+  } else {
+    let data: Uint8Array;
+    try { data = new Uint8Array(readFileSync(file)); } catch (e) { throw new CliError(`Can't read ${file}: ${(e as Error).message}`); }
+    name = basename(file);
+    if (/\.3mf$/i.test(file)) {
+      const inner = unzipGcode3mf(data);
+      if (!inner) throw new CliError(`${file} has no G-code inside (expected Metadata/plate_1.gcode)`);
+      data = inner;
+    }
+    const dec = new TextDecoder();
+    const CH = 1 << 22;
+    for (let i = 0; i < data.length; i += CH) parser.push(dec.decode(data.subarray(i, i + CH), { stream: i + CH < data.length }));
+  }
+  const model = parser.finish();
+  if (model.feature.length === 0) {
+    const msg = `${name} has no moves: is it a G-code file?`;
+    if (values.json) out(JSON.stringify({ tool: 'gcode-info', ok: false, error: { message: msg } }, null, 2)); else err(msg);
+    return EXIT_INPUT;
+  }
+  const s = summarize(model, !!values.layers);
+  const files: string[] = [];
+  if (values['svg-layer'] !== undefined) {
+    const arg = String(values['svg-layer']);
+    if (arg === 'all') {
+      const dir = resolvePath((values.out as string | undefined) ?? 'layers');
+      model.layers.forEach((_, i) => {
+        const path = join(dir, `layer-${String(i + 1).padStart(4, '0')}.svg`);
+        writeFile(path, layerSvg(model, i, { travel: !!values.travel })); files.push(path);
+      });
+    } else {
+      const n = Number(arg);
+      if (!Number.isInteger(n) || n < 1 || n > model.layers.length) throw new CliError(`--svg-layer must be 1..${model.layers.length} or 'all'`);
+      const path = resolvePath((values.out as string | undefined) ?? `layer-${n}.svg`);
+      writeFile(path, layerSvg(model, n - 1, { travel: !!values.travel })); files.push(path);
+    }
+  }
+  if (values.json) {
+    out(JSON.stringify({ tool: 'gcode-info', ok: true, file: name, ...s, files }, null, 2));
+  } else {
+    out(`${name}${s.slicer ? ` (${s.slicer})` : ''}`);
+    out(`  ${s.layers} layers${s.layerHeight ? ` × ${s.layerHeight} mm` : ''}${s.size ? `, ${s.size.x} x ${s.size.y} x ${s.size.z} mm` : ''}`);
+    out(`  print time ${formatDuration(s.time.seconds)} (${s.time.source === 'slicer' ? 'from the slicer' : 'estimate, no acceleration'})`);
+    out(`  filament ${(s.filament.mm / 1000).toFixed(2)} m${s.filament.grams !== null ? `, ${s.filament.grams.toFixed(1)} g` : ''}`);
+    out(`  ${s.moves.extrusion} extrusion moves, ${s.moves.travel} travel, ${s.moves.retractions} retractions; speed ${s.speed.min}..${s.speed.max} mm/s`);
+    out('  features: ' + s.features.filter((f) => f.key !== 'travel').map((f) => `${f.name} ${(f.share * 100).toFixed(1)} %`).join(', '));
+    if (s.unknownCommands) out(`  ${s.unknownCommands} commands not understood (ignored)`);
+    for (const f of files) out(`  wrote ${f}`);
+  }
+  return EXIT_OK;
+}
+
+export async function main(argv: string[]): Promise<number> {
+  const [cmd, ...rest] = argv;
+  if (!cmd || cmd === '--help' || cmd === '-h' || cmd === 'help') { out(MAIN_HELP); return cmd ? EXIT_OK : EXIT_INPUT; }
+  if (cmd === '--version' || cmd === '-v') { out(VERSION); return EXIT_OK; }
+  if (cmd === '--list') {
+    for (const t of TOOLS) if (t.cli) out(`${t.cli.command}\t${t.cli.summary}\n\texample: ${t.cli.example}`);
+    return EXIT_OK;
+  }
+  if (cmd === TOOL_SLUG) return endCap(rest);
+  if (cmd === 'gcode-info' || cmd === 'gcode-viewer') return gcodeInfo(rest);
+  throw new CliError(`Unknown tool '${cmd}'. Run --list to see the tools.`);
+}
+
+main(process.argv.slice(2)).then(
+  (code) => { process.exitCode = code; },
+  (e) => {
+    const code = e instanceof CliError ? e.code : EXIT_BUILD;
+    if (process.argv.includes('--json')) out(JSON.stringify({ ok: false, error: { message: (e as Error).message } }, null, 2));
+    else err((e as Error).message);
+    process.exitCode = code;
+  },
+);

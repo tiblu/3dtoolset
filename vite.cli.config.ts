@@ -1,0 +1,18 @@
+import { defineConfig } from 'vite';
+
+// The command-line twin: same core, bundled into one Node ES module.
+// WASM kernels (manifold-3d, replicad-opencascadejs) stay external and load from node_modules.
+export default defineConfig({
+  build: {
+    ssr: 'src/cli/main.ts',
+    outDir: 'dist-cli',
+    emptyOutDir: true,
+    target: 'node20',
+    minify: false,
+    rollupOptions: {
+      external: ['manifold-3d', 'replicad', 'replicad-opencascadejs', 'fflate', /^node:/],
+      output: { entryFileNames: '3dtoolset.mjs', banner: '#!/usr/bin/env node' },
+    },
+  },
+  ssr: { noExternal: [] },
+});
