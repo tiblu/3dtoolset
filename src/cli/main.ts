@@ -6,7 +6,7 @@ import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, join, resolve as resolvePath } from 'node:path';
 import { createRequire } from 'node:module';
 import { parseArgs } from 'node:util';
-import { TOOLS } from '../core/tools.ts';
+import { downloadName, TOOLS } from '../core/tools.ts';
 import { DEFAULT_SETTINGS, fromOptions, resolve, TOOL_SLUG } from '../core/endcap/settings.ts';
 import { ALLOWED_OVERRIDES } from '../core/endcap/sizing.ts';
 import { MATERIALS } from '../core/endcap/materials.ts';
@@ -63,8 +63,9 @@ Options (same names as the app link):
   --set KEY=VALUE    advanced value, repeatable: ${ALLOWED_OVERRIDES.join(', ')}
   --format LIST      stl,3mf,step (comma separated). Default stl
   --out PATH         directory, or a file name when one format is asked. Default .
-  --name NAME        base file name. Default TubeEndCap_<size>[_stiff][_custom][_material]
-  --drawing          also write the dimension drawings: <name>_plan.svg, <name>_section.svg
+  --name NAME        base file name. Default: 3dtoolset_square-tube-end-cap_ then every
+                     parameter, e.g. 3dtoolset_square-tube-end-cap_size-70x70x4_tol-1,1_mat-petg_fit-stiff
+  --drawing          also write the dimension drawings: <name>_drawing-plan.svg, <name>_drawing-section.svg
   --json             print the result as JSON (numbers, warnings, files written)
   --dry-run          numbers only, write no files
   --url              print the app link for these settings and exit
@@ -84,7 +85,8 @@ Options:
   --layers           include per-layer numbers (time, filament, moves) in the JSON
   --svg-layer N      write layer N (1 = first) seen from above as SVG; 'all' writes every layer
   --travel           draw travel moves in the SVG
-  --out PATH         SVG file, or a directory for --svg-layer all. Default layer-N.svg
+  --out PATH         SVG file, or a directory for --svg-layer all. Default
+                     3dtoolset_gcode-viewer_file-<name>_layer-<N>.svg (in ./layers for all)
   --sample           use the built-in sample print instead of FILE
 
 Examples:
@@ -184,7 +186,7 @@ async function endCap(argv: string[]): Promise<number> {
     if (values.drawing) {
       const dir = asFile ? dirname(resolvePath(outArg)) : resolvePath(outArg);
       for (const [suffix, svg] of [['plan', planSvg(r.p)], ['section', sectionSvg(r.p)]] as const) {
-        const path = join(dir, `${name}_${suffix}.svg`);
+        const path = join(dir, `${name}_drawing-${suffix}.svg`);
         writeFile(path, standaloneSvg(svg));
         files.push(path);
       }
@@ -228,7 +230,7 @@ async function gcodeInfo(argv: string[]): Promise<number> {
   let name: string;
   if (values.sample) {
     parser.push(sampleGcode());
-    name = 'sample.gcode';
+    name = 'sample-tower.gcode';
   } else {
     let data: Uint8Array;
     try { data = new Uint8Array(readFileSync(file)); } catch (e) { throw new CliError(`Can't read ${file}: ${(e as Error).message}`); }
@@ -250,18 +252,20 @@ async function gcodeInfo(argv: string[]): Promise<number> {
   }
   const s = summarize(model, !!values.layers);
   const files: string[] = [];
+  const stem = name.replace(/\.(gcode\.3mf|gcode|gco|g)$/i, '');
+  const layerName = (n: string | number) => downloadName('gcode-viewer', [['file', stem], ['layer', n], ...(values.travel ? [['travel', 'on'] as [string, string]] : [])]);
   if (values['svg-layer'] !== undefined) {
     const arg = String(values['svg-layer']);
     if (arg === 'all') {
       const dir = resolvePath((values.out as string | undefined) ?? 'layers');
       model.layers.forEach((_, i) => {
-        const path = join(dir, `layer-${String(i + 1).padStart(4, '0')}.svg`);
+        const path = join(dir, `${layerName(String(i + 1).padStart(4, '0'))}.svg`);
         writeFile(path, layerSvg(model, i, { travel: !!values.travel })); files.push(path);
       });
     } else {
       const n = Number(arg);
       if (!Number.isInteger(n) || n < 1 || n > model.layers.length) throw new CliError(`--svg-layer must be 1..${model.layers.length} or 'all'`);
-      const path = resolvePath((values.out as string | undefined) ?? `layer-${n}.svg`);
+      const path = resolvePath((values.out as string | undefined) ?? `${layerName(n)}.svg`);
       writeFile(path, layerSvg(model, n - 1, { travel: !!values.travel })); files.push(path);
     }
   }

@@ -168,7 +168,7 @@ export function EndCapPage({ query }: { query: string }) {
   const doDownload = async (fmtKey: 'stl' | '3mf' | 'step') => {
     if (!r.ok || !mesh) return;
     const name = r.fileName;
-    const rememberIt = () => addRecent({ id: `endcap:${toQuery({ ...s, view: '3d' })}`, tool: TOOL_SLUG, title: `${name} (${r.grip}, ${r.material.name})`, href: `#/${TOOL_SLUG}?${toQuery(s)}` });
+    const rememberIt = () => addRecent({ id: `endcap:${toQuery({ ...s, view: '3d' })}`, tool: TOOL_SLUG, title: `${r.tube.map(fmtG).join(' × ')} · ${r.grip} · ${r.material.name}`, href: `#/${TOOL_SLUG}?${toQuery(s)}` });
     if (fmtKey === 'stl') { download(toBinarySTL(mesh, `${name} made with 3D Toolset`), `${name}.stl`, 'model/stl'); setMenu(null); rememberIt(); return; }
     if (fmtKey === '3mf') {
       download(to3MF(mesh, { title: name, description: advice(r, mesh.volume).join('\n') }), `${name}.3mf`, 'model/3mf');

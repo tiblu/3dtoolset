@@ -36,6 +36,15 @@ export const TOOLS: readonly ToolInfo[] = [
   },
 ].sort((a, b) => a.name.localeCompare(b.name));
 
+/**
+ * Every downloaded or written file is named 3dtoolset_<tool>_<param>-<value>_..., with the
+ * parameters (same names as the app link) in a fixed order, so the name says how to remake it.
+ */
+export function downloadName(tool: string, params: [string, string | number][]): string {
+  const safe = (v: string) => v.replace(/[^A-Za-z0-9.,+-]+/g, '-');
+  return ['3dtoolset', tool, ...params.map(([k, v]) => `${k}-${safe(String(v))}`)].join('_');
+}
+
 export function toolBySlug(slug: string): ToolInfo | undefined {
   return TOOLS.find((t) => t.slug === slug);
 }

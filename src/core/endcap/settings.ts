@@ -3,7 +3,10 @@
  * sizing, and the shared names used by the app link and the command line.
  */
 import { ALLOWED_OVERRIDES, BuildError, type CapSize, fmtG, InputError, type Overrides, parseSize, perimeters, sizeCap } from './sizing.ts';
+import { downloadName } from '../tools.ts';
 import { DEFAULT_MATERIAL, type Material, material as findMaterial, MATERIALS, type MaterialKey } from './materials.ts';
+
+export const TOOL_SLUG = 'square-tube-end-cap';
 
 export type Grip = 'stiff' | 'standard';
 export type View = '3d' | 'dims';
@@ -89,12 +92,16 @@ function plainReason(r: string): string {
   return r;
 }
 
-export function fileName(s: EndCapSettings, tube: [number, number, number], fit: Grip, custom: boolean): string {
-  let n = `TubeEndCap_${fmtG(tube[0])}x${fmtG(tube[1])}x${fmtG(tube[2])}`;
-  if (fit === 'stiff') n += '_stiff';
-  if (custom) n += '_custom';
-  if (s.material !== DEFAULT_MATERIAL) n += `_${s.material}`;
-  return n;
+/** 3dtoolset_square-tube-end-cap_size-70x70x4_tol-1,1_mat-petg_fit-stiff[_plug_len-30...]: every
+ *  parameter, as in the link. `fit` is the grip actually used (Stiff falls back for some materials). */
+export function fileName(s: EndCapSettings, tube: [number, number, number], fit: Grip): string {
+  return downloadName(TOOL_SLUG, [
+    ['size', `${fmtG(tube[0])}x${fmtG(tube[1])}x${fmtG(tube[2])}`],
+    ['tol', `${fmtG(s.odTol)},${fmtG(s.idTol)}`],
+    ['mat', s.material],
+    ['fit', fit],
+    ...Object.keys(s.overrides).sort().map((k): [string, string] => [k, fmtG(s.overrides[k])]),
+  ]);
 }
 
 function tryStrain(tube: [number, number, number], s: EndCapSettings, fit: Grip): number | null {
@@ -161,7 +168,7 @@ export function resolve(settings: EndCapSettings): Resolved | Unresolved {
       ok: true, settings: s, tube, p, overrides, fit,
       grip: custom ? 'Custom' : fit === 'stiff' ? 'Stiff' : 'Standard',
       material: mat, strain, strainOk, gripAllowed, gripStrain, stiffBlocked,
-      perimeters: perimeters(p), fileName: fileName(s, tube, fit, custom), notices,
+      perimeters: perimeters(p), fileName: fileName(s, tube, fit), notices,
     };
   } catch (e) {
     if (e instanceof BuildError) return fail('build', 'size', 'This cap can\'t be built', e.reasons.map(plainReason));
@@ -237,8 +244,6 @@ export function fromQuery(query: string, base: EndCapSettings = DEFAULT_SETTINGS
   new URLSearchParams(query).forEach((v, k) => { opts[k] = v; });
   return fromOptions(opts, base);
 }
-
-export const TOOL_SLUG = 'square-tube-end-cap';
 
 /** The command line that makes the same files. */
 export function toCommand(s: EndCapSettings, formats: string[] = ['stl']): string {

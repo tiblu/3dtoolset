@@ -19,6 +19,16 @@ describe('link and command line', () => {
   });
 });
 
+describe('file names', () => {
+  it('are 3dtoolset_<tool>_ followed by every parameter', () => {
+    const name = (s: Partial<typeof DEFAULT_SETTINGS>) => { const r = resolve({ ...DEFAULT_SETTINGS, ...s }); if (!r.ok) throw 0; return r.fileName; };
+    expect(name({})).toBe('3dtoolset_square-tube-end-cap_size-70x70x4_tol-1,1_mat-petg_fit-stiff');
+    // size is written as parsed; the grip is the one actually used; overrides sorted
+    expect(name({ size: ' 30 X 40 × 2,5 ', odTol: 0.5, material: 'pla', overrides: { plug_len: 30, finger_w: 8 } }))
+      .toBe('3dtoolset_square-tube-end-cap_size-30x40x2.5_tol-0.5,1_mat-pla_fit-standard_finger_w-8_plug_len-30');
+  });
+});
+
 describe('materials and grips', () => {
   it('Stiff is the default and fine for PETG', () => {
     const r = resolve(DEFAULT_SETTINGS);
