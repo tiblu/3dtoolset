@@ -54,6 +54,8 @@ export class Viewport {
     this.keyHandler = (e) => this.onKey(e);
     this.renderer.domElement.addEventListener('keydown', this.keyHandler);
     this.resize();
+    // scripts/make_previews.py drives the camera through this; never in a production build
+    if (import.meta.env.DEV) (globalThis as { __viewport?: Viewport }).__viewport = this;
   }
 
   /** Bed grid: 10 mm cells around the content, 50 mm stronger. */

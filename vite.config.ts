@@ -33,9 +33,10 @@ export default defineConfig({
         ],
       },
       workbox: {
-        // the app shell and the mesh kernel are cached up front; the 23 MB STEP kernel
-        // is cached the first time someone exports STEP
-        globPatterns: ['**/*.{js,css,html,svg,png,wasm,webmanifest,woff2,txt}'],
+        // the app shell, the mesh kernel and the Home preview stills are cached up front; the
+        // 23 MB STEP kernel is cached the first time someone exports STEP. The hover videos
+        // (previews/*.mp4) are not: offline, the card keeps its still.
+        globPatterns: ['**/*.{js,css,html,svg,png,webp,wasm,webmanifest,woff2,txt}'],
         globIgnores: ['**/replicad_single*.wasm'],
         maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
         runtimeCaching: [{

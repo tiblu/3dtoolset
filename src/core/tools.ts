@@ -1,4 +1,7 @@
-/** The tool list: Home grid, burger menu, `3dtoolset --list` and llms.txt all read it. */
+/**
+ * The tool list: Home grid, burger menu, `3dtoolset --list` and llms.txt all read it.
+ * Its order is the suggested order: tools that make parts first, viewers last.
+ */
 
 export const APP_URL = 'https://tiblu.github.io/3dtoolset/';
 
@@ -14,6 +17,16 @@ export interface ToolInfo {
 
 export const TOOLS: readonly ToolInfo[] = [
   {
+    slug: 'square-tube-end-cap',
+    name: 'Square tube end cap',
+    description: 'A push-in cap with flexible fingers for square and rectangular steel tube.',
+    cli: {
+      command: 'square-tube-end-cap',
+      summary: 'Makes the cap as STL, 3MF or STEP for a tube size, with the fit and strain numbers as JSON.',
+      example: 'npx 3dtoolset square-tube-end-cap --size 70x70x4 --tol 1 --material petg --fit stiff --format stl,step --out ./caps/',
+    },
+  },
+  {
     slug: 'gcode-viewer',
     name: 'G-code viewer',
     description: 'Open a sliced print and step through it layer by layer, move by move.',
@@ -24,17 +37,7 @@ export const TOOLS: readonly ToolInfo[] = [
       example: 'npx 3dtoolset gcode-info print.gcode --json --svg-layer 10 --out layer10.svg',
     },
   },
-  {
-    slug: 'square-tube-end-cap',
-    name: 'Square tube end cap',
-    description: 'A push-in cap with flexible fingers for square and rectangular steel tube.',
-    cli: {
-      command: 'square-tube-end-cap',
-      summary: 'Makes the cap as STL, 3MF or STEP for a tube size, with the fit and strain numbers as JSON.',
-      example: 'npx 3dtoolset square-tube-end-cap --size 70x70x4 --tol 1 --material petg --fit stiff --format stl,step --out ./caps/',
-    },
-  },
-].sort((a, b) => a.name.localeCompare(b.name));
+];
 
 /**
  * Every downloaded or written file is named 3dtoolset_<tool>_<param>-<value>_..., with the

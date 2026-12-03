@@ -8,8 +8,9 @@ This document is the written counterpart: structure, behaviour and states.
 1. **Client-side only.** Static files, no backend. Files are read with the File API and never
    uploaded. Every tool works offline after the first visit (service worker, installable PWA).
    The UI says this once, quietly: a "Runs on this device" badge in the top bar.
-2. **One shell, many tools.** Adding a tool = one card in the Home grid + one entry in the
-   burger menu. Both lists are alphabetical, so a new tool needs no layout work.
+2. **One shell, many tools.** Adding a tool = one entry in the tool list (placed by the
+   suggested order: tools that make parts first, viewers last) + a preview capture. Home and
+   the burger menu both read that list, so a new tool needs no layout work.
 3. **Same layout in every tool:** inputs on the left · 3D viewport in the centre ·
    details on the right where a tool needs them (the end cap tool has none: its details
    live in its Dimensions view).
@@ -26,8 +27,8 @@ Hash routes (static hosting friendly):
 
 | Route | Screen |
 |---|---|
-| `#/` | Home: tool grid (A–Z), recent items |
-| `#/gcode-viewer` | G-code viewer |
+| `#/` | Home: tool grid (suggested order), recent items |
+| `#/gcode-viewer` | G-code viewer (`?sample=1` opens the built-in sample) |
 | `#/square-tube-end-cap?size=70x70x4&tol=1,1&mat=petg&fit=stiff` | Square tube end cap generator (`mat` defaults to `petg`, `fit` to `stiff`). Overrides add `&plug_len=28…` |
 
 - Small tool state lives in the URL, so "Copy link" reproduces a result exactly.
@@ -41,12 +42,25 @@ Hash routes (static hosting friendly):
 - **No tool tabs.** Top bar (56 px), left to right: **burger** (all tools) · **"3D Toolset"
   logo = Home** · `/ current tool name` · "Runs on this device" badge · Settings · Help.
 - **Burger menu** (drawer from the left, 360 px, over a dimmed page): "Find a tool" field
-  (Ctrl+K opens the menu with focus in the field) · "Home · all tools" · **Tools · A–Z**, each
+  (Ctrl+K opens the menu with focus in the field) · "Home · all tools" · **Tools**, in Home's
+  suggested order, each
   with icon, name and one-line description; the current tool is highlighted. Esc, the
   scrim or choosing an item closes it; focus is trapped while open and returns to the burger.
-- **Home = tool grid**, sorted **Name A–Z by default**. Controls: Filter tools (by name and
-  description), Sort (Name A–Z, Name Z–A, Recently used). The sort choice is remembered on
-  this device. Below the grid: "Recent on this device".
+- **Home = tool grid**, in the **suggested order by default**: tools that make parts first,
+  viewers last (today: Square tube end cap, then G-code viewer). The order is the order of the
+  tool list in `src/core/tools.ts`. Controls: Filter tools (by name and description), Sort
+  (Suggested, Name A–Z, Name Z–A, Recently used). The sort choice is remembered on this
+  device. Below the grid: "Recent on this device".
+- **Tool cards:** two columns on a wide screen (one on a phone), each card a 16:10 preview
+  over the name, one-line description, tags (file types or outputs) and the tool's first
+  actions: "New end cap"; "Open a G-code file" (file picker, then the viewer) and "Try a
+  sample". The preview is the tool's own 3D view on the viewport background, with a label
+  naming what it shows ("70 × 70 × 4 · Stiff · PETG", "layer 51 / 61 · Z 10"). On hover or
+  keyboard focus it turns once around the model (a 6 s loop, loaded only then); with
+  reduced motion it stays still. Previews are captured from the running tools by
+  `scripts/make_previews.py` (still + loop in `public/previews/`, labels in
+  `src/web/previews.json`): re-run it when a tool's look or defaults change. A tool
+  without a preview shows its icon.
 - Settings: units (mm only in v1), theme (dark default), storage used + clear.
 - Help: keyboard shortcuts overlay (`?`).
 - Phone (< 720 px): same burger + logo; the logo collapses to its icon and the tool name
@@ -323,7 +337,8 @@ The language is whatever fits; for this app it is **TypeScript, shared with the 
 - STEP export is required (it may land after STL/3MF); the CAD kernel is lazy-loaded.
 - Tool 2 is named **Square tube end cap** everywhere.
 - No horizontal tool menu: burger menu lists all tools; the logo is Home; Home is a tool
-  grid sorted alphabetically by default.
+  grid in a suggested order by default (tools that make parts first, viewers last), with
+  previews taken from the tools themselves.
 - Every tool whose output can be made without a browser also runs from the command line
   (same inputs, same output, JSON results) so LLMs can use it. Tool logic is written once in
   TypeScript and shared by the web app and the command-line tool (section 9a).

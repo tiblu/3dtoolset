@@ -5,7 +5,7 @@ import type { GcodeModel } from '../../core/gcode/parser.ts';
 import { formatDuration, summarize } from '../../core/gcode/summary.ts';
 import { Viewport } from '../viewport.ts';
 import { ToolpathObject, GRADIENT, type ColorMode } from './scene.ts';
-import { takeHandOver } from '../router.ts';
+import { replaceQuery, takeHandOver } from '../router.ts';
 import { addRecent } from '../store.ts';
 import { alertToast } from '../app.tsx';
 import { IconClose, IconDown, IconFile, IconPause, IconPlay, IconReload, IconStepBack, IconStepFwd, IconUp } from '../icons.tsx';
@@ -19,7 +19,7 @@ const isTyping = (e: Event) => e.target instanceof HTMLElement && /^(INPUT|TEXTA
 interface FileHandleLike { getFile(): Promise<File> }
 type OpenPicker = (o: object) => Promise<FileHandleLike[]>;
 
-export function GcodePage(_: { query: string }) {
+export function GcodePage({ query }: { query: string }) {
   const [phase, setPhase] = useState<Phase>({ k: 'empty' });
   const [data, setData] = useState<Loaded | null>(null);
   const worker = useRef<Worker | null>(null);
@@ -50,6 +50,13 @@ export function GcodePage(_: { query: string }) {
     };
     w.postMessage(src);
   };
+
+  // #/gcode-viewer?sample=1 (Home's "Try a sample") opens the built-in sample
+  useEffect(() => {
+    if (new URLSearchParams(query).get('sample') !== '1') return;
+    replaceQuery('gcode-viewer', '');
+    load({ sample: true });
+  }, [query]);
 
   // files handed over by the global drop target or Recent
   useEffect(() => {

@@ -26,7 +26,8 @@
     "fixtures": "python3 scripts/make_fixtures.py",
     "fixtures:check": "python3 scripts/make_fixtures.py --check",
     "cli": "node dist-cli/3dtoolset.mjs",
-    "prepare": "vite build --config vite.cli.config.ts --logLevel warn"
+    "prepare": "vite build --config vite.cli.config.ts --logLevel warn",
+    "previews": "python3 scripts/make_previews.py"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.0",

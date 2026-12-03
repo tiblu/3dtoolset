@@ -128,7 +128,7 @@ function ToolMenu({ current, close }: { current: string; close: (focusBurger: bo
         </label>
         <a href="#/" class="menu-link" onClick={() => close(false)}><IconHome />Home · all tools</a>
         <div style="display: flex; flex-direction: column; gap: 6px">
-          <div class="section-label">Tools · A–Z</div>
+          <div class="section-label">Tools</div>
           <ul class="tool-list">
             {list.map((t) => {
               const Ico = TOOL_ICONS[t.slug] ?? IconCap;

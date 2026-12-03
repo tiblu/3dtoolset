@@ -27,6 +27,7 @@ export const IconLink = (p: P) => <I size={18} {...p}><path d="M10 13a5 5 0 0 0 
 export const IconTerminal = (p: P) => <I size={18} {...p}><rect x="3" y="4" width="18" height="16" rx="2" /><path d="m7 9 3 3-3 3M13 15h4" /></I>;
 export const IconCube = (p: P) => <I size={16} {...p}><path d="M12 3 20 7.5v9L12 21 4 16.5v-9z" /><path d="M4 7.5 12 12l8-4.5M12 12v9" /></I>;
 export const IconRuler = (p: P) => <I size={16} {...p}><path d="M3 17 17 3l4 4L7 21z" /><path d="m7 13 2 2M10 10l2 2M13 7l2 2" /></I>;
+export const IconPlus = (p: P) => <I size={18} {...p}><path d="M12 5v14M5 12h14" /></I>;
 export const IconCheck = (p: P) => <I size={14} {...p}><path d="m5 12 5 5L20 7" /></I>;
 export const IconFile = (p: P) => <I {...p}><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z" /><path d="M14 3v6h6" /></I>;
 export const IconPlay = (p: P) => <I size={16} {...p}><path d="M7 5v14l12-7z" fill="currentColor" /></I>;
