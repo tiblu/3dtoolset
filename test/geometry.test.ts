@@ -69,7 +69,8 @@ describe('drawings', () => {
       expect(planSvg(r.p) + sectionSvg(r.p)).not.toContain('data-edit');
       for (const x of (planSvg(r.p, 'pl', true) + sectionSvg(r.p, 'se', true)).matchAll(/data-edit="([^"]+)"/g)) used.add(x[1]);
     }
-    expect([...used].sort()).toEqual(Object.keys(DIM_EDITS).sort());
+    // head_y is offered on the 3D model only: the drawing dimensions the head along X
+    expect([...used].sort()).toEqual(Object.keys(DIM_EDITS).filter((k) => k !== 'head_y').sort());
   });
 
   it('edits give the cap the typed size', () => {

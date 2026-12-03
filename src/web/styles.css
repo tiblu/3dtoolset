@@ -297,3 +297,37 @@ dialog td:first-child { width: 40%; }
 @media (max-width: 1000px) {
   .side { flex-basis: 300px; }
 }
+
+/* ---------- sizes on the 3D model (end cap) ---------- */
+.part-dim { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; z-index: 2; }
+.part-dim line { stroke: #fff; stroke-width: 1; }
+.part-dim line.d { stroke-width: 1.6; }
+.part-dim path { stroke: #fff; stroke-width: 1.8; stroke-linecap: round; fill: none; }
+.part-dim circle { fill: var(--accent); stroke: #0B0D10; stroke-width: 1.4; }
+.part-dim-label { position: absolute; z-index: 3; transform: translate(-50%, -50%); pointer-events: none; padding: 3px 8px; border-radius: 6px; background: #0B0D10; border: 1px solid var(--accent); color: #fff; font: 500 13px var(--mono); white-space: nowrap; }
+.part-card { position: absolute; z-index: 6; width: 252px; box-sizing: border-box; padding: 14px; border-radius: 12px; background: rgba(21, 24, 29, 0.97); border: 1px solid var(--border-2); box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55); display: flex; flex-direction: column; gap: 10px; pointer-events: none; }
+.part-card.editing { width: 268px; pointer-events: auto; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(150, 219, 2, 0.18), 0 16px 40px rgba(0, 0, 0, 0.55); }
+.part-card .head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 20px; }
+.part-card .head b { font-weight: 600; font-size: 15px; white-space: nowrap; }
+.part-card .head > span { font-size: 12px; color: var(--text-2); text-align: right; }
+.part-card dl { margin: 0; display: flex; flex-direction: column; gap: 2px; }
+.part-card dl > div { display: flex; justify-content: space-between; align-items: center; min-height: 32px; padding: 0 8px; border-radius: 8px; }
+.part-card dt { color: var(--text-soft); }
+.part-card dd { margin: 0; }
+.part-card dl > div.main { background: #1F2A12; }
+.part-card dl > div.main dt, .part-card dl > div.main dd { color: var(--accent-tint); font-weight: 500; }
+.part-card .foot { font-size: 12px; color: var(--text-2); border-top: 1px solid var(--border); padding-top: 8px; }
+.part-card .fields { display: flex; flex-direction: column; gap: 8px; }
+.part-card label { display: grid; grid-template-columns: minmax(0, 1fr) 112px; align-items: center; gap: 10px; }
+.part-card label .l { display: flex; flex-direction: column; color: var(--text-soft); }
+.part-card label.main .l > span:first-child { color: var(--accent-tint); font-weight: 500; }
+.part-card label .auto { font-size: 11px; color: var(--text-3); }
+.part-card .in { display: flex; align-items: center; gap: 4px; min-height: 36px; padding: 0 8px; border-radius: 8px; border: 1px solid var(--border-2); background: var(--bg); }
+.part-card .in:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(150, 219, 2, 0.25); }
+.part-card .in[data-invalid='true'] { border-color: var(--error); box-shadow: 0 0 0 3px rgba(255, 107, 107, 0.25); }
+.part-card .in input { flex: 1 1 auto; min-width: 0; width: 40px; border: none; background: transparent; color: var(--text); font: 14px var(--mono); outline: none; }
+.part-card .in > span { font-size: 11px; color: var(--text-3); }
+.part-card .ok { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--good); border-top: 1px solid var(--border); padding-top: 8px; }
+.part-card .ok + .foot { border-top: none; padding-top: 0; margin-top: -4px; }
+.part-card .icon-btn { width: 32px; height: 32px; display: grid; place-items: center; border-radius: 8px; border: 1px solid var(--border); background: transparent; color: var(--text-2); cursor: pointer; }
+.part-card .icon-btn:hover { color: var(--text); border-color: var(--border-2); }

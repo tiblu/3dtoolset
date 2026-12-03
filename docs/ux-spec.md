@@ -206,6 +206,23 @@ kept in the link (`&view=dims`).
     plug length, finger width and gap) are not repeated in the title block.
   - Phone: the two views stack; pinch to zoom the sheet.
 
+- **Change sizes on the 3D model** (3D view, `src/web/endcap/CapView.tsx`, parts from
+  `src/core/endcap/parts.ts`):
+  - **Hover** a part (mouse): it turns lime, its main size is drawn on the model (white
+    dimension line standing ~4 mm off the part, lime end dots, value label), and a card
+    beside the part lists all of that part's sizes, the drawn one highlighted.
+  - **Click** it (tap on touch): the card gets fields, the main one focused. Enter or leaving
+    a field applies it, Escape or × closes; "auto 28" under a field shows the value without
+    the override. The model rebuilds in place, the camera stays put. A drag still orbits:
+    only a click that moved under 5 px opens the card. Clicking empty space closes it.
+  - Parts → sizes (the same edits as the drawing, so both views change the same values):
+    finger → length, width, thickness · bump → height, across bumps, lead-in, land ·
+    rigid corner → corner radius, plug size (X and Y on a rectangular cap) · slot → width ·
+    weld-seam gap → width · head → size (along the edge nearest the pointer on a
+    rectangular cap), thickness, corner radius · bed-edge chamfer → chamfer.
+  - The floor of a slot or of the gap counts as that slot or gap, so a narrow slot is easy to
+    point at.
+
 Status in the toolbar: "Model up to date" / "Updating…".
 
 The 3D view is centred horizontally and vertically in the whole preview area (equal space

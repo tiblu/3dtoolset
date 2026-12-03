@@ -35,6 +35,7 @@ const derived = (label: string, param: keyof CapSize, size: (p: CapSize) => numb
   ({ label, param, value: size, toParam: (v, p) => (p[param] as number) + (v - size(p)) / k });
 export const DIM_EDITS: Record<string, DimEdit> = {
   head_x: derived('Head along X', 'head_overhang', (p) => p.head_x, 2),
+  head_y: derived('Head along Y', 'head_overhang', (p) => p.head_y, 2),
   bump_span_x: derived('Across bumps along X', 'bump_interference', (p) => p.bump_span_x, 2),
   bump_span_y: derived('Across bumps along Y', 'bump_interference', (p) => p.bump_span_y, 2),
   plug_x: derived('Plug along X', 'plug_clearance', (p) => p.plug_x, -2),

@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import * as THREE from 'three';
 import { DEFAULT_SETTINGS, type EndCapSettings, type Fix, fromQuery, type Grip, type Resolved, resolve, toCommand, toQuery, TOOL_SLUG } from '../../core/endcap/settings.ts';
 import { MATERIALS, type MaterialKey } from '../../core/endcap/materials.ts';
 import { advice, appLink, strainLines } from '../../core/endcap/report.ts';
@@ -10,7 +9,7 @@ import { toBinarySTL } from '../../core/mesh/stl.ts';
 import { to3MF } from '../../core/mesh/threemf.ts';
 import { replaceQuery } from '../router.ts';
 import { addRecent, pref, setPref } from '../store.ts';
-import { Viewport } from '../viewport.ts';
+import { CapView } from './CapView.tsx';
 import { alertToast } from '../app.tsx';
 import { IconCheck, IconChevron, IconCube, IconDownload, IconLink, IconRuler, IconTerminal, IconWarn } from '../icons.tsx';
 
@@ -67,6 +66,7 @@ export function EndCapPage({ query }: { query: string }) {
   const [advOpen, setAdvOpen] = useState(pref('endcapAdvanced', false));
   const [menu, setMenu] = useState<null | 'export' | 'share'>(null);
   const [mesh, setMesh] = useState<TriMesh | null>(null);
+  const [meshP, setMeshP] = useState<CapSize | null>(null);
   const [busy, setBusy] = useState(false);
   const [step, setStep] = useState<null | { pct: number; building?: boolean }>(null);
 
@@ -98,7 +98,7 @@ export function EndCapPage({ query }: { query: string }) {
   const pKey = shown ? JSON.stringify(shown.p) : '';
   useEffect(() => {
     if (!shown) return;
-    const id = ++reqId.current;
+    const id = ++reqId.current, p = shown.p;
     setBusy(true);
     const t = setTimeout(() => {
       meshWorker ??= new Worker(new URL('./mesh.worker.ts', import.meta.url), { type: 'module' });
@@ -108,10 +108,10 @@ export function EndCapPage({ query }: { query: string }) {
         w.removeEventListener('message', on);
         if (id !== reqId.current) return;
         setBusy(false);
-        if (e.data.ok) setMesh(e.data.mesh); else alertToast(`The model failed to build: ${e.data.error}`);
+        if (e.data.ok) { setMesh(e.data.mesh); setMeshP(p); } else alertToast(`The model failed to build: ${e.data.error}`);
       };
       w.addEventListener('message', on);
-      w.postMessage({ id, p: shown.p });
+      w.postMessage({ id, p });
     }, 120);
     return () => clearTimeout(t);
   }, [pKey]);
@@ -156,6 +156,16 @@ export function EndCapPage({ query }: { query: string }) {
     else if (Number.isFinite(n)) o[key] = key === 'fingers_per_side' ? Math.round(n) : n;
     else return;
     update({ overrides: o });
+  };
+
+  /** A size without its override, for "auto 28" next to a changed field; null when not overridden. */
+  const autoOf = (id: string) => {
+    const def = DIM_EDITS[id];
+    if (!def || !(def.param in s.overrides)) return null;
+    const o = { ...s.overrides };
+    delete o[def.param];
+    const r2 = resolve({ ...s, overrides: o });
+    return r2.ok ? def.value(r2.p) : null;
   };
 
   const sizeErr = !r.ok && r.kind === 'input' && r.field === 'size' ? r.message : null;
@@ -396,7 +406,8 @@ export function EndCapPage({ query }: { query: string }) {
           </div>
         </div>
 
-        <CapView mesh={mesh} visible={s.view === '3d'} dim={!r.ok} sizeKey={tube ? tube.join('x') : ''} />
+        <CapView mesh={mesh} meshP={meshP} p={shown?.p ?? null} visible={s.view === '3d'} dim={!r.ok} sizeKey={tube ? tube.join('x') : ''}
+          custom={shown?.grip === 'Custom'} autoOf={autoOf} onEdit={(k, v) => setAdv(k, fmtG(v))} />
 
         {s.view === 'dims' && shown && (
           <div class={`sheet${!r.ok ? ' dim' : ''}`}>
@@ -419,7 +430,7 @@ export function EndCapPage({ query }: { query: string }) {
         )}
 
         <div class="hints">
-          <span class="pill">{s.view === '3d' ? 'Print orientation: head on the bed · drag to orbit · right-drag to pan · wheel to zoom' : 'Hover or tab to a dimension to see where it starts and ends · click its value to change it'}</span>
+          <span class="pill">{s.view === '3d' ? 'Print orientation · hover a part to see its sizes, click it to change them · drag to orbit · right-drag to pan · wheel to zoom' : 'Hover or tab to a dimension to see where it starts and ends · click its value to change it'}</span>
         </div>
       </main>
     </>
@@ -435,38 +446,6 @@ function BuildFixes({ s, apply, openAdvanced }: { s: EndCapSettings; apply: (siz
       <button type="button" class="btn small" onClick={openAdvanced}>Open Advanced</button>
     </>
   );
-}
-
-function CapView({ mesh, visible, dim, sizeKey }: { mesh: TriMesh | null; visible: boolean; dim: boolean; sizeKey: string }) {
-  const host = useRef<HTMLDivElement>(null);
-  const vp = useRef<Viewport | null>(null);
-  const fittedFor = useRef('');
-  useEffect(() => {
-    vp.current = new Viewport(host.current!);
-    return () => { vp.current?.dispose(); vp.current = null; };
-  }, []);
-  useEffect(() => {
-    const v = vp.current;
-    if (!v || !mesh) return;
-    v.content.traverse((o) => {
-      const m = o as THREE.Mesh;
-      m.geometry?.dispose();
-      (m.material as THREE.Material | undefined)?.dispose?.();
-    });
-    v.content.clear();
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(mesh.positions, 3));
-    g.setIndex(new THREE.BufferAttribute(mesh.indices, 1));
-    const solid = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0xff8a1f, roughness: 0.55, metalness: 0.02, flatShading: true }));
-    const edges = new THREE.LineSegments(new THREE.EdgesGeometry(g, 28), new THREE.LineBasicMaterial({ color: 0x6e3405, transparent: true, opacity: 0.55 }));
-    v.content.add(solid, edges);
-    const half = Math.max(mesh.bbox.max[0], mesh.bbox.max[1]);
-    v.setGrid(half + 20);
-    if (fittedFor.current !== sizeKey) { fittedFor.current = sizeKey; v.fit('iso'); }
-    v.render();
-  }, [mesh]);
-  useEffect(() => { if (visible) vp.current?.resize(); }, [visible]);
-  return <div ref={host} class={`stage3d${dim ? ' dim' : ''}`} style={visible ? '' : 'display: none'} aria-label="3D preview of the cap in print orientation" />;
 }
 
 function StrainMeter({ r }: { r: Resolved }) {
