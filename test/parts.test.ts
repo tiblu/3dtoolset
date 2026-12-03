@@ -59,9 +59,15 @@ describe('parts of the cap on the 3D model', () => {
       for (const part of parts) {
         const info = partInfo(p, part, [0, -p.head_y / 2, 1]);
         expect(info.fields.length).toBeGreaterThan(0);
-        for (const f of info.fields) expect(DIM_EDITS[f.id], `${part.key} ${f.id}`).toBeDefined();
-        expect(info.dim.label.replace('R ', '')).toBe(fmt(info.fields[info.main].value));
-        for (const pt of [info.dim.a, info.dim.b, info.dim.ea, info.dim.eb]) for (const c of pt) expect(Number.isFinite(c)).toBe(true);
+        expect(info.main).toBeLessThan(info.fields.length);
+        for (const f of info.fields) {
+          expect(DIM_EDITS[f.id], `${part.key} ${f.id}`).toBeDefined();
+          // every size is drawn, labelled with its value, and as long as it says (radii: from the centre)
+          expect(f.dim.label.replace('R ', '')).toBe(fmt(f.value));
+          const { a, b } = f.dim;
+          expect(Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]), `${part.key} ${f.id}`).toBeCloseTo(f.value, 6);
+          for (const pt of [f.dim.a, f.dim.b, f.dim.ea, f.dim.eb]) for (const c of pt) expect(Number.isFinite(c)).toBe(true);
+        }
       }
     }
   });

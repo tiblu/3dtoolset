@@ -154,6 +154,10 @@ export function CapView({ mesh, meshP, p, visible, dim, sizeKey, custom, autoOf,
 
   // the dimension is drawn from the sizes of the model on screen; the card shows the sizes now
   const shape = useMemo(() => (active && meshP ? partInfo(meshP, active.part, active.hit) : null), [active?.part.key, active?.hit, meshP]);
+  // the field being edited: its size is the one drawn
+  const [field, setField] = useState<number | null>(null);
+  useEffect(() => setField(null), [open?.part.key]);
+  const drawn = shape ? shape.fields[Math.min(field ?? shape.main, shape.fields.length - 1)].dim : null;
   const info = useMemo(() => (active && p ? partInfo(p, active.part, active.hit) : null), [active?.part.key, active?.hit, p]);
 
   // keep the overlay on the model as the camera moves
@@ -162,10 +166,10 @@ export function CapView({ mesh, meshP, p, visible, dim, sizeKey, custom, autoOf,
   const card = useRef<HTMLDivElement>(null);
   const place = () => {
     const v = vp.current, s = svg.current;
-    if (!v || !s || !shape || !host.current) return;
+    if (!v || !s || !shape || !drawn || !host.current) return;
     const w = host.current.clientWidth, h = host.current.clientHeight;
     const P = (q: V3) => { const t = new THREE.Vector3(...q).project(v.camera); return [(t.x + 1) / 2 * w, (1 - t.y) / 2 * h]; };
-    const [a, b, ea, eb] = [P(shape.dim.a), P(shape.dim.b), P(shape.dim.ea), P(shape.dim.eb)];
+    const [a, b, ea, eb] = [P(drawn.a), P(drawn.b), P(drawn.ea), P(drawn.eb)];
     const set = (sel: string, at: Record<string, number | string>) => { const n = s.querySelector(sel); if (n) for (const k in at) n.setAttribute(k, String(at[k])); };
     set('.e1', { x1: ea[0], y1: ea[1], x2: a[0], y2: a[1] });
     set('.e2', { x1: eb[0], y1: eb[1], x2: b[0], y2: b[1] });
@@ -174,26 +178,33 @@ export function CapView({ mesh, meshP, p, visible, dim, sizeKey, custom, autoOf,
     set('.p2', { cx: b[0], cy: b[1] });
     // ticks at 45° to the screen, like the drawings
     set('.t', { d: [a, b].map(([x, y]) => `M${x - 4} ${y + 4}L${x + 4} ${y - 4}`).join('') });
-    const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
-    const lb = label.current;
-    if (lb) {
-      // beside the line, on the side away from the part
-      const dx = mx - (ea[0] + eb[0]) / 2, dy = my - (ea[1] + eb[1]) / 2, len = Math.hypot(dx, dy);
-      const ox = len > 1 ? (dx / len) * 22 : 22, oy = len > 1 ? (dy / len) * 16 : 0;
-      lb.style.left = `${mx + ox}px`; lb.style.top = `${my + oy}px`;
-    }
+    let cardBox: { x: number; y: number; w: number; h: number } | null = null;
     const c = card.current;
     if (c) {
       // beside the part (and its dimension), right if it fits, else left, else by the dimension
       const cw = c.offsetWidth, ch = c.offsetHeight, gap = 24;
-      const xs = [a[0], b[0]], ys = [a[1], b[1]];
+      // placed by the main size, so it stays put while another field is edited
+      const main = shape.fields[shape.main].dim, ma = P(main.a), mb = P(main.b);
+      const xs = [ma[0], mb[0]], ys = [ma[1], mb[1]];
       const bb = partBox.current;
       if (bb) for (let k = 0; k < 8; k++) { const q = P([k & 1 ? bb.max.x : bb.min.x, k & 2 ? bb.max.y : bb.min.y, k & 4 ? bb.max.z : bb.min.z]); xs.push(q[0]); ys.push(q[1]); }
       const l = Math.min(...xs), r = Math.max(...xs), cy = (Math.min(...ys) + Math.max(...ys)) / 2;
-      let x = r + gap + cw <= w - 12 ? r + gap : l - gap - cw >= 12 ? l - gap - cw : Math.max(a[0], b[0]) + 56;
+      let x = r + gap + cw <= w - 12 ? r + gap : l - gap - cw >= 12 ? l - gap - cw : Math.max(ma[0], mb[0]) + 56;
       x = Math.max(12, Math.min(x, w - cw - 12));
       const y = Math.max(12, Math.min(cy - ch / 2, h - ch - 64));
       c.style.left = `${x}px`; c.style.top = `${y}px`;
+      cardBox = { x, y, w: cw, h: ch };
+    }
+    const lb = label.current;
+    if (lb) {
+      // beside the line, on the side away from the part; slid along the line if the card covers the middle
+      const dx = (a[0] + b[0] - ea[0] - eb[0]) / 2, dy = (a[1] + b[1] - ea[1] - eb[1]) / 2, len = Math.hypot(dx, dy);
+      const ox = len > 1 ? (dx / len) * 22 : 22, oy = len > 1 ? (dy / len) * 16 : 0;
+      const lw = lb.offsetWidth / 2 + 6, lh = lb.offsetHeight / 2 + 6;
+      const at = (t: number) => [a[0] + (b[0] - a[0]) * t + ox, a[1] + (b[1] - a[1]) * t + oy];
+      const free = ([x, y]: number[]) => !cardBox || x + lw < cardBox.x || x - lw > cardBox.x + cardBox.w || y + lh < cardBox.y || y - lh > cardBox.y + cardBox.h;
+      const [lx, ly] = [0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8, 0.1, 0.9].map(at).find(free) ?? at(0.5);
+      lb.style.left = `${lx}px`; lb.style.top = `${ly}px`;
     }
   };
   useLayoutEffect(() => {
@@ -214,9 +225,9 @@ export function CapView({ mesh, meshP, p, visible, dim, sizeKey, custom, autoOf,
             <path class="t" />
             <circle class="p1" r="3.2" /><circle class="p2" r="3.2" />
           </svg>
-          <span ref={label} class="part-dim-label" aria-hidden="true">{shape.dim.label}</span>
+          <span ref={label} class="part-dim-label" aria-hidden="true">{drawn?.label}</span>
           {open
-            ? <PartEditor key={open.part.key} cardRef={card} info={info} p={p!} custom={custom} autoOf={autoOf} onEdit={onEdit} onClose={close} />
+            ? <PartEditor key={open.part.key} cardRef={card} info={info} p={p!} field={field} onField={setField} custom={custom} autoOf={autoOf} onEdit={onEdit} onClose={close} />
             : <PartCard cardRef={card} info={info} />}
         </>
       )}
@@ -240,8 +251,10 @@ function PartCard({ cardRef, info }: { cardRef: { current: HTMLDivElement | null
   );
 }
 
-function PartEditor({ cardRef, info, p, custom, autoOf, onEdit, onClose }: {
+function PartEditor({ cardRef, info, p, field, onField, custom, autoOf, onEdit, onClose }: {
   cardRef: { current: HTMLDivElement | null }; info: PartInfo; p: CapSize; custom: boolean;
+  /** the focused field, drawn on the model */
+  field: number | null; onField: (i: number | null) => void;
   autoOf: (id: string) => number | null; onEdit: (param: string, value: number) => void; onClose: () => void;
 }) {
   const [text, setText] = useState<Record<string, string>>({});
@@ -275,14 +288,15 @@ function PartEditor({ cardRef, info, p, custom, autoOf, onEdit, onClose }: {
           const bad = !(Number.isFinite(num(t)) && num(t) > 0);
           const auto = autoOf(f.id);
           return (
-            <label key={f.id} class={i === info.main ? 'main' : ''}>
+            <label key={f.id} class={i === (field ?? info.main) ? 'main' : ''}>
               <span class="l"><span>{f.label}</span>{auto !== null && <span class="auto">auto {fmt(auto)}</span>}</span>
               <span class="in" data-invalid={bad}>
                 <input ref={i === info.main ? first : undefined} type="text" inputMode="decimal" autoComplete="off" spellcheck={false}
                   value={t} aria-label={`${info.title} ${f.label.toLowerCase()}, ${unit(f.id)}`} aria-invalid={bad}
                   onInput={(e) => setText((x) => ({ ...x, [f.id]: e.currentTarget.value }))}
                   onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); apply(f.id, f.value); } }}
-                  onBlur={() => apply(f.id, f.value)} />
+                  onFocus={() => onField(i)}
+                  onBlur={() => { apply(f.id, f.value); onField(null); }} />
                 <span>mm</span>
               </span>
             </label>

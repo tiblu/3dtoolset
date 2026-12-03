@@ -24,21 +24,24 @@ export interface PartRef {
   corner?: [number, number];
 }
 
+/** A dimension on the model: the line from a to b, with extension lines from the part (ea → a, eb → b). */
+export interface PartDim { a: V3; b: V3; ea: V3; eb: V3; label: string }
+
 export interface PartField {
   /** DIM_EDITS id */
   id: string;
   label: string;
   value: number;
+  /** where this size is drawn on the model */
+  dim: PartDim;
 }
 
 export interface PartInfo {
   title: string;
   note: string;
   fields: PartField[];
-  /** fields[main] is the one drawn on the model */
+  /** fields[main] is drawn on hover */
   main: number;
-  /** The main size's dimension: from a to b, with extension lines from the part (ea → a, eb → b). */
-  dim: { a: V3; b: V3; ea: V3; eb: V3; label: string };
 }
 
 const EPS = 0.02;
@@ -133,93 +136,91 @@ export function classifyTriangles(p: CapSize, positions: Float32Array, indices?:
 }
 
 const OFF = 4; // mm: dimension lines stand this far off the part
+const fmtv = (v: number) => String(Number(v.toFixed(2)));
 
-/** What the card shows for a part, and the dimension drawn on the model. */
+/** What the card shows for a part, and where each of its sizes is drawn on the model.
+ *  `hit` is the point under the pointer: the head is dimensioned along the edge nearest it. */
 export function partInfo(p: CapSize, part: PartRef, hit?: V3): PartInfo {
   const square = Math.abs(p.tube_x - p.tube_y) < 1e-9;
-  const val = (id: string) => DIM_EDITS[id].value(p);
-  const F = (id: string, label: string, value = val(id)): PartField => ({ id, label, value });
   const { zTop, zLandTop, zLandBot } = heights(p);
   const wall = part.wall ?? 0;
   const facesY = wall % 180 === 0;
   const f: FingerLayout = facesY ? p.fingers_x : p.fingers_y;
   const P2 = facesY ? p.plug_y / 2 : p.plug_x / 2;
   const count = 2 * p.fingers_x.n + 2 * p.fingers_y.n;
-  const fmtv = (v: number) => String(Number(v.toFixed(2)));
+  const W = (u: number, w: number, z: number) => fromWall(wall, u, w, z);
+  const F = (id: string, label: string, dim: Omit<PartDim, 'label'>, value = DIM_EDITS[id].value(p), radius = false): PartField =>
+    ({ id, label, value, dim: { ...dim, label: (radius ? 'R ' : '') + fmtv(value) } });
+  /** a size along z, drawn at (u, w) with extension lines from wOn */
+  const vert = (u: number, w: number, wOn: number, z1: number, z2: number, wOn2 = wOn) =>
+    ({ a: W(u, w, z1), b: W(u, w, z2), ea: W(u, wOn, z1), eb: W(u, wOn2, z2) });
+  /** a size along the wall (u1..u2) or across it (w1..w2), drawn above the plug */
+  const above = (u1: number, w1: number, u2: number, w2: number) =>
+    ({ a: W(u1, w1, zTop + OFF), b: W(u2, w2, zTop + OFF), ea: W(u1, w1, zTop), eb: W(u2, w2, zTop) });
+  const radius = (c: V3, r: number, sx: number, sy: number) => ({ a: c, b: [c[0] + sx * r * Math.SQRT1_2, c[1] + sy * r * Math.SQRT1_2, c[2]] as V3, ea: c, eb: c });
   // centre of this finger along its wall
   const fu = f.n === 2 ? (part.side ?? 1) * (f.gap / 2 + f.fw / 2) : 0;
-  const W = (u: number, w: number, z: number) => fromWall(wall, u, w, z);
 
   switch (part.kind) {
-    case 'finger': {
-      const w = P2 + p.bump_prot + OFF;
-      return {
-        title: 'Finger', note: `all ${count} change together`, main: 0,
-        fields: [F('plug_len', 'Length'), F('finger_w', 'Width', f.fw), F('plug_wall', 'Thickness')],
-        dim: { a: W(fu, w, p.head_t), b: W(fu, w, zTop), ea: W(fu, P2, p.head_t), eb: W(fu, P2, zTop), label: fmtv(p.plug_len) },
-      };
-    }
+    case 'finger': return {
+      title: 'Finger', note: `all ${count} change together`, main: 0,
+      fields: [
+        F('plug_len', 'Length', vert(fu, P2 + p.bump_prot + OFF, P2, p.head_t, zTop)),
+        F('finger_w', 'Width', above(fu - f.fw / 2, P2, fu + f.fw / 2, P2), f.fw),
+        F('plug_wall', 'Thickness', above(fu, P2 - p.plug_wall, fu, P2)),
+      ],
+    };
     case 'bump': {
-      const z = zLandTop + OFF, u = fu;
+      const peak = P2 + p.bump_prot, zMid = (zLandTop + zLandBot) / 2, wOut = peak + OFF;
       const span = facesY ? 'bump_span_y' : 'bump_span_x';
       return {
         title: 'Bump', note: `all ${count} change together`, main: 0,
-        fields: [F('bump_prot', 'Height'), F(span, 'Across bumps'), F('bump_lead', 'Lead-in'), F('bump_land', 'Land')],
-        dim: { a: W(u, P2, z), b: W(u, P2 + p.bump_prot, z), ea: W(u, P2, zLandTop), eb: W(u, P2 + p.bump_prot, (zLandTop + zLandBot) / 2), label: fmtv(p.bump_prot) },
+        fields: [
+          F('bump_prot', 'Height', { a: W(fu, P2, zLandTop + OFF), b: W(fu, peak, zLandTop + OFF), ea: W(fu, P2, zLandTop), eb: W(fu, peak, zMid) }),
+          // peak to peak, across the cap to the bump on the opposite wall
+          F(span, 'Across bumps', { a: W(fu, peak, zTop + OFF), b: W(fu, -peak, zTop + OFF), ea: W(fu, peak, zMid), eb: W(fu, -peak, zMid) }),
+          F('bump_lead', 'Lead-in', vert(fu, wOut, peak, zLandTop, zTop, P2)),
+          F('bump_land', 'Land', vert(fu, wOut, peak, zLandBot, zLandTop)),
+        ],
       };
     }
     case 'slot': {
-      const s = part.side ?? 1, z = zTop + OFF;
-      return {
-        title: 'Slot', note: `all ${4 * f.n} slots`, main: 0,
-        fields: [F('slot_w', 'Width')],
-        dim: { a: W(s * f.edge, P2, z), b: W(s * (f.edge + p.slot_w), P2, z), ea: W(s * f.edge, P2, zTop), eb: W(s * (f.edge + p.slot_w), P2, zTop), label: fmtv(p.slot_w) },
-      };
+      const s = part.side ?? 1;
+      return { title: 'Slot', note: `all ${4 * f.n} slots`, main: 0, fields: [F('slot_w', 'Width', above(s * f.edge, P2, s * (f.edge + p.slot_w), P2))] };
     }
-    case 'gap': {
-      const z = zTop + OFF, g = f.gap / 2;
-      return {
-        title: 'Weld-seam gap', note: 'room for the weld seam', main: 0,
-        fields: [F('center_gap', 'Width', f.gap)],
-        dim: { a: W(-g, P2, z), b: W(g, P2, z), ea: W(-g, P2, zTop), eb: W(g, P2, zTop), label: fmtv(f.gap) },
-      };
-    }
+    case 'gap':
+      return { title: 'Weld-seam gap', note: 'room for the weld seam', main: 0, fields: [F('center_gap', 'Width', above(-f.gap / 2, P2, f.gap / 2, P2), f.gap)] };
     case 'corner': {
       const [sx, sy] = part.corner ?? [1, 1];
-      const r = p.plug_corner_r, c: V3 = [sx * (p.plug_x / 2 - r), sy * (p.plug_y / 2 - r), zTop];
-      const e: V3 = [c[0] + sx * r * Math.SQRT1_2, c[1] + sy * r * Math.SQRT1_2, zTop];
-      return {
-        title: 'Rigid corner', note: 'all 4 corners', main: 0,
-        fields: square
-          ? [F('plug_corner_r', 'Corner radius'), F('plug_x', 'Plug size')]
-          : [F('plug_corner_r', 'Corner radius'), F('plug_x', 'Plug along X'), F('plug_y', 'Plug along Y')],
-        dim: { a: c, b: e, ea: c, eb: e, label: `R ${fmtv(r)}` },
-      };
-    }
-    case 'chamfer': {
-      // at the edge nearest the pointer
-      const [hx, hy] = hit ?? [0, -1, 0];
-      const onY = Math.abs(hy) - p.head_y / 2 >= Math.abs(hx) - p.head_x / 2;
-      const at = (d: number): V3 => (onY ? [hx, Math.sign(hy || -1) * (p.head_y / 2 + d), 0] : [Math.sign(hx || 1) * (p.head_x / 2 + d), hy, 0]);
-      const a = at(OFF), b: V3 = [...at(OFF).slice(0, 2), p.head_chamfer] as V3;
-      return {
-        title: 'Chamfer', note: 'on the bed edge of the head, against elephant foot', main: 0,
-        fields: [F('head_chamfer', 'Chamfer')],
-        dim: { a, b, ea: [...at(0).slice(0, 2), 0] as V3, eb: [...at(0).slice(0, 2), p.head_chamfer] as V3, label: fmtv(p.head_chamfer) },
-      };
+      const r = p.plug_corner_r, hx = p.plug_x / 2, hy = p.plug_y / 2;
+      // plug sizes across the cap, drawn above the plug past this corner's sides
+      const alongX = { a: [-hx, sy * (hy + OFF), zTop] as V3, b: [hx, sy * (hy + OFF), zTop] as V3, ea: [-hx, sy * (hy - r), zTop] as V3, eb: [hx, sy * (hy - r), zTop] as V3 };
+      const alongY = { a: [sx * (hx + OFF), -hy, zTop] as V3, b: [sx * (hx + OFF), hy, zTop] as V3, ea: [sx * (hx - r), -hy, zTop] as V3, eb: [sx * (hx - r), hy, zTop] as V3 };
+      const fields = [F('plug_corner_r', 'Corner radius', radius([sx * (hx - r), sy * (hy - r), zTop], r, sx, sy), undefined, true)];
+      if (square) fields.push(F('plug_x', 'Plug size', alongX));
+      else fields.push(F('plug_x', 'Plug along X', alongX), F('plug_y', 'Plug along Y', alongY));
+      return { title: 'Rigid corner', note: 'all 4 corners', main: 0, fields };
     }
     default: {
-      // head: its size along the edge nearest the pointer
-      const [hx, hy] = hit ?? [0, -1, 0];
-      const alongX = Math.abs(hy) - p.head_y / 2 >= Math.abs(hx) - p.head_x / 2;
-      const fields = [F('head_x', square ? 'Size' : 'Size along X')];
-      if (!square) fields.push(F('head_y', 'Size along Y'));
-      fields.push(F('head_t', 'Thickness'), F('head_corner_r', 'Corner radius'));
-      const hw = p.head_x / 2, hh = p.head_y / 2;
-      const dim = alongX
-        ? (() => { const s = Math.sign(hy || -1), y = s * (hh + OFF); return { a: [-hw, y, 0], b: [hw, y, 0], ea: [-hw, s * (hh - p.head_corner_r), 0], eb: [hw, s * (hh - p.head_corner_r), 0], label: fmtv(p.head_x) }; })()
-        : (() => { const s = Math.sign(hx || 1), x = s * (hw + OFF); return { a: [x, -hh, 0], b: [x, hh, 0], ea: [s * (hw - p.head_corner_r), -hh, 0], eb: [s * (hw - p.head_corner_r), hh, 0], label: fmtv(p.head_y) }; })();
-      return { title: 'Head', note: 'covers the tube end', main: alongX || square ? 0 : 1, fields, dim: dim as PartInfo['dim'] };
+      // head and chamfer: at the edge nearest the pointer
+      const [px, py] = hit ?? [0, -p.head_y, 0];
+      const hw = p.head_x / 2, hh = p.head_y / 2, r = p.head_corner_r, c = p.head_chamfer;
+      const onY = Math.abs(py) - hh >= Math.abs(px) - hw; // nearest edge is a ±Y one
+      const sx = px >= 0 ? 1 : -1, sy = py >= 0 ? 1 : -1;
+      const clampX = Math.max(-(hw - r), Math.min(hw - r, px)), clampY = Math.max(-(hh - r), Math.min(hh - r, py));
+      const edge = (d: number, z: number): V3 => (onY ? [clampX, sy * (hh + d), z] : [sx * (hw + d), clampY, z]);
+      const upright = (z1: number, z2: number) => ({ a: edge(OFF, z1), b: edge(OFF, z2), ea: edge(0, z1), eb: edge(0, z2) });
+      if (part.kind === 'chamfer') {
+        return { title: 'Chamfer', note: 'bed edge of the head, against elephant foot', main: 0, fields: [F('head_chamfer', 'Chamfer', upright(0, c))] };
+      }
+      const sizeX = F('head_x', square ? 'Size' : 'Size along X', { a: [-hw, sy * (hh + OFF), 0], b: [hw, sy * (hh + OFF), 0], ea: [-hw, sy * (hh - r), 0], eb: [hw, sy * (hh - r), 0] });
+      const sizeY = F('head_y', 'Size along Y', { a: [sx * (hw + OFF), -hh, 0], b: [sx * (hw + OFF), hh, 0], ea: [sx * (hw - r), -hh, 0], eb: [sx * (hw - r), hh, 0] });
+      const fields = square ? [onY ? sizeX : { ...sizeX, dim: { ...sizeY.dim, label: sizeX.dim.label } }] : [sizeX, sizeY];
+      fields.push(
+        F('head_t', 'Thickness', upright(0, p.head_t)),
+        F('head_corner_r', 'Corner radius', radius([sx * (hw - r), sy * (hh - r), p.head_t], r, sx, sy), undefined, true),
+      );
+      return { title: 'Head', note: 'covers the tube end', main: square || onY ? 0 : 1, fields };
     }
   }
 }

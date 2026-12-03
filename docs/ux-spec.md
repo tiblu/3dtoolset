@@ -213,7 +213,10 @@ kept in the link (`&view=dims`).
     beside the part lists all of that part's sizes, the drawn one highlighted.
   - **Click** it (tap on touch): the card gets fields, the main one focused. Enter or leaving
     a field applies it, Escape or × closes; "auto 28" under a field shows the value without
-    the override. The model rebuilds in place, the camera stays put. A drag still orbits:
+    the override. The field in focus is the size drawn on the model (its label turns lime),
+    so you see which dimension you are about to change; the card stays where it is and the
+    value label slides along its line to stay clear of the card. The model rebuilds in place,
+    the camera stays put. A drag still orbits:
     only a click that moved under 5 px opens the card. Clicking empty space closes it.
   - Parts → sizes (the same edits as the drawing, so both views change the same values):
     finger → length, width, thickness · bump → height, across bumps, lead-in, land ·
