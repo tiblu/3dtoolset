@@ -6,7 +6,7 @@ import { DEFAULT_SETTINGS, resolve } from '../src/core/endcap/settings.ts';
 import { buildCap, meshVolume } from '../src/core/endcap/geometry.ts';
 import { readSTL, toBinarySTL } from '../src/core/mesh/stl.ts';
 import { to3MF } from '../src/core/mesh/threemf.ts';
-import { planSvg, sectionSvg } from '../src/core/endcap/drawing.ts';
+import { DIM_EDITS, planSvg, sectionSvg } from '../src/core/endcap/drawing.ts';
 
 let wasm: ManifoldToplevel;
 beforeAll(async () => { wasm = await Module(); wasm.setup(); });
@@ -74,6 +74,31 @@ describe('drawings', () => {
         expect(ids.length).toBeGreaterThan(5);
         for (const id of ids) expect(id).toMatch(/^[A-Za-z0-9_]+$/);
         expect(svg).not.toContain('NaN');
+      }
+    }
+  });
+
+  it('mark editable dimensions only when asked, each with a known edit', () => {
+    const used = new Set<string>();
+    for (const size of ['30x40x2', '70x70x4']) { // rectangular: plug and bumps along Y; 70: weld-seam gap
+      const r = resolve({ ...DEFAULT_SETTINGS, size }); if (!r.ok) throw new Error(size);
+      expect(planSvg(r.p) + sectionSvg(r.p)).not.toContain('data-edit');
+      for (const x of (planSvg(r.p, 'pl', true) + sectionSvg(r.p, 'se', true)).matchAll(/data-edit="([^"]+)"/g)) used.add(x[1]);
+    }
+    expect([...used].sort()).toEqual(Object.keys(DIM_EDITS).sort());
+  });
+
+  it('edits give the cap the typed size', () => {
+    for (const size of ['70x70x4', '30x40x2']) for (const fit of ['standard', 'stiff'] as const) {
+      const base = { ...DEFAULT_SETTINGS, size, fit };
+      const r = resolve(base); if (!r.ok) throw new Error(size);
+      for (const [id, def] of Object.entries(DIM_EDITS)) {
+        if (id === 'center_gap' && r.p.fingers_x.n !== 2) continue;
+        const step = id === 'plug_len' || id === 'head_t' ? 1 : 0.2;
+        const target = def.value(r.p) + step;
+        const r2 = resolve({ ...base, overrides: { [def.param]: def.toParam(target, r.p) } });
+        if (!r2.ok) throw new Error(`${size} ${fit} ${id}: ${r2.message} ${r2.reasons.join('; ')}`);
+        expect(def.value(r2.p), `${size} ${fit} ${id}`).toBeCloseTo(target, 6);
       }
     }
   });

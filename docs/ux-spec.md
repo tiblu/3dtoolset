@@ -180,6 +180,15 @@ kept in the link (`&view=dims`).
       corner radii…), the matching input on the left gets the same lime outline, and the
       other way round: focusing that input highlights its dimension.
     - Screen readers get the same text as each group's accessible name.
+  - **Edit a dimension on the drawing:** click its value (or Enter / F2 when it has focus) and a
+    small field opens on the label. Enter or leaving the field applies it, Escape cancels; a
+    value that isn't a positive number is ignored. Every dimension except "45° max overhang"
+    is editable, and an edit is an Advanced value like any other (Grip turns Custom, the link
+    and command line carry it, Clear all removes it). Sizes the drawing derives move their
+    base value so the cap gets exactly the typed size: head → `head_overhang`, across bumps
+    and bump height → `bump_interference`, plug → `plug_clearance`. The rest set their own
+    parameter (plug length, finger width, weld-seam gap, slot, wall, corner radii, head
+    thickness, lead-in, land, chamfer). The drawing redraws and keeps focus on the dimension.
   - Nothing is shown twice: sizes that are on the drawing (plug body, across bumps, head,
     plug length, finger width and gap) are not repeated in the title block.
   - Phone: the two views stack; pinch to zoom the sheet.

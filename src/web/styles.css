@@ -202,7 +202,12 @@ legend { padding: 0; margin-bottom: 8px; }
 .mat-chips li.sel { border-color: currentColor; }
 .mat-chips li:not(.sel) { opacity: 0.7; }
 .advice { margin: 0; padding-left: 18px; color: var(--text-soft); line-height: 1.7; font-size: 13px; }
-.dwg { display: block; }
+.dwg { display: block; position: relative; }
+.dwg g[data-edit]:hover text { text-decoration: underline dotted; }
+.dim-edit { position: absolute; transform: translate(-50%, -50%); z-index: 5; display: flex; align-items: center; gap: 4px; padding: 0 8px; min-height: 32px; border-radius: 8px; border: 1px solid var(--accent); background: var(--bg); box-shadow: 0 0 0 3px rgba(150, 219, 2, 0.25), 0 8px 24px rgba(0, 0, 0, 0.5); }
+.dim-edit[data-invalid='true'] { border-color: var(--error); box-shadow: 0 0 0 3px rgba(255, 107, 107, 0.25); }
+.dim-edit input { flex: 1 1 auto; min-width: 0; width: 48px; border: none; background: transparent; color: var(--text); font-family: var(--mono); font-size: 14px; outline: none; }
+.dim-edit span { font-size: 11px; color: var(--text-3); }
 .dwg g[id] { outline: none; }
 .dwg g[id]:focus { color: #fff; }
 .dwg g[id]:focus circle { opacity: 1; }

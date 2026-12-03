@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { DEFAULT_SETTINGS, type EndCapSettings, type Fix, fromQuery, type Grip, type Resolved, resolve, toCommand, toQuery, TOOL_SLUG } from '../../core/endcap/settings.ts';
 import { MATERIALS, type MaterialKey } from '../../core/endcap/materials.ts';
 import { advice, appLink, strainLines } from '../../core/endcap/report.ts';
-import { planSvg, sectionSvg, fmt } from '../../core/endcap/drawing.ts';
+import { DIM_EDITS, planSvg, sectionSvg, fmt } from '../../core/endcap/drawing.ts';
 import { fmtG, MAX_STRAIN, type CapSize } from '../../core/endcap/sizing.ts';
 import type { TriMesh } from '../../core/endcap/geometry.ts';
 import { toBinarySTL } from '../../core/mesh/stl.ts';
@@ -21,6 +21,8 @@ const ADVANCED: { key: string; label: string; unit: string; auto: (p: CapSize) =
   { key: 'plug_wall', label: 'Finger thickness', unit: 'mm', auto: (p) => fmtG(p.plug_wall) },
   { key: 'bump_interference', label: 'Bump interference', unit: 'mm', auto: (p) => fmtG(p.bump_interference) },
   { key: 'plug_clearance', label: 'Plug clearance', unit: 'mm', auto: (p) => fmtG(p.plug_clearance) },
+  { key: 'bump_lead', label: 'Bump lead-in', unit: 'mm', auto: (p) => fmtG(p.bump_lead) },
+  { key: 'bump_land', label: 'Bump land', unit: 'mm', auto: (p) => fmtG(p.bump_land) },
   { key: 'fingers_per_side', label: 'Fingers per side', unit: '', auto: (p) => xy(p.fingers_x.n, p.fingers_y.n) },
   { key: 'finger_w', label: 'Finger width', unit: 'mm', auto: (p) => xy(p.fingers_x.fw, p.fingers_y.fw) },
   { key: 'center_gap', label: 'Weld-seam gap', unit: 'mm', auto: (p) => xy(p.fingers_x.gap, p.fingers_y.gap) },
@@ -30,6 +32,7 @@ const ADVANCED: { key: string; label: string; unit: string; auto: (p: CapSize) =
   { key: 'head_t', label: 'Head thickness', unit: 'mm', auto: (p) => fmtG(p.head_t) },
   { key: 'head_corner_r', label: 'Head corner radius', unit: 'mm', auto: (p) => fmtG(p.head_corner_r) },
   { key: 'head_chamfer', label: 'Head chamfer', unit: 'mm', auto: (p) => fmtG(p.head_chamfer) },
+  { key: 'head_overhang', label: 'Head overhang', unit: 'mm', auto: (p) => fmtG(p.head_overhang) },
 ];
 function xy(a: number, b: number) { return a === b ? fmtG(a) : `${fmtG(a)}/${fmtG(b)}`; }
 
@@ -397,7 +400,7 @@ export function EndCapPage({ query }: { query: string }) {
 
         {s.view === 'dims' && shown && (
           <div class={`sheet${!r.ok ? ' dim' : ''}`}>
-            <Dimensions r={shown} volume={mesh?.volume ?? null} />
+            <Dimensions r={shown} volume={mesh?.volume ?? null} onEdit={(k, v) => setAdv(k, fmtG(v))} />
           </div>
         )}
         {!shown && <div class="drop"><div class="card-error"><div class="t">Nothing to show yet</div><div>Type a tube size such as 70x70x4.</div></div></div>}
@@ -416,7 +419,7 @@ export function EndCapPage({ query }: { query: string }) {
         )}
 
         <div class="hints">
-          <span class="pill">{s.view === '3d' ? 'Print orientation: head on the bed · drag to orbit · right-drag to pan · wheel to zoom' : 'Hover or tab to a dimension to see where it starts and ends'}</span>
+          <span class="pill">{s.view === '3d' ? 'Print orientation: head on the bed · drag to orbit · right-drag to pan · wheel to zoom' : 'Hover or tab to a dimension to see where it starts and ends · click its value to change it'}</span>
         </div>
       </main>
     </>
@@ -508,10 +511,10 @@ function StrainMeter({ r }: { r: Resolved }) {
   );
 }
 
-function Dimensions({ r, volume }: { r: Resolved; volume: number | null }) {
+function Dimensions({ r, volume, onEdit }: { r: Resolved; volume: number | null; onEdit: (param: string, value: number) => void }) {
   const p = r.p;
-  const plan = useMemo(() => planSvg(p, 'pl'), [p]);
-  const section = useMemo(() => sectionSvg(p, 'se'), [p]);
+  const plan = useMemo(() => planSvg(p, 'pl', true), [p]);
+  const section = useMemo(() => sectionSvg(p, 'se', true), [p]);
   const fx = p.fingers_x, fy = p.fingers_y;
   const fingers = fx.n === fy.n ? `${fx.n} per side, all walls` : `${fx.n} per side along X, ${fy.n} along Y`;
   const same = (a: number, b: number) => Math.abs(a - b) < 1e-9;
@@ -522,12 +525,12 @@ function Dimensions({ r, volume }: { r: Resolved; volume: number | null }) {
   return (
     <div class="sheet-inner">
       <figure class="fig plan">
-        <div class="dwg" dangerouslySetInnerHTML={{ __html: plan }} />
+        <EditableDrawing html={plan} p={p} onEdit={onEdit} />
         <figcaption><span><b>A</b> · Plan, cut at the bump peak, looking down</span><span>mm</span></figcaption>
       </figure>
       <div class="col">
         <figure class="fig">
-          <div class="dwg" dangerouslySetInnerHTML={{ __html: section }} />
+          <EditableDrawing html={section} p={p} onEdit={onEdit} />
           <figcaption><span><b>B</b> · Section through a finger, print orientation (head on the bed)</span></figcaption>
         </figure>
         <div class="panel-card">
@@ -559,6 +562,73 @@ function Dimensions({ r, volume }: { r: Resolved; volume: number | null }) {
           </section>
         </div>
       </div>
+    </div>
+  );
+}
+
+interface DimEditing { id: string; text: string; x: number; y: number; w: number }
+
+/** A drawing whose dimensions open a small editor on their value: click, or Enter when focused.
+ *  Enter or leaving the field applies it, Escape cancels. */
+function EditableDrawing({ html, p, onEdit }: { html: string; p: CapSize; onEdit: (param: string, value: number) => void }) {
+  const host = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const [ed, setEd] = useState<DimEditing | null>(null);
+  const refocus = useRef<string | null>(null);
+
+  const open = (g: Element) => {
+    const id = g.getAttribute('data-edit')!;
+    const def = DIM_EDITS[id];
+    const t = g.querySelector('text');
+    if (!def || !t || !host.current) return;
+    const hb = host.current.getBoundingClientRect(), tb = t.getBoundingClientRect();
+    setEd({ id, text: fmt(def.value(p)), x: tb.left + tb.width / 2 - hb.left, y: tb.top + tb.height / 2 - hb.top, w: tb.width });
+  };
+  useEffect(() => { closed.current = false; input.current?.focus(); input.current?.select(); }, [ed?.id, ed?.x, ed?.y]);
+  // the drawing is redrawn after an edit: put the focus back on the same dimension
+  useEffect(() => {
+    if (!refocus.current) return;
+    (host.current?.querySelector(`[data-edit="${refocus.current}"]`) as HTMLElement | null)?.focus();
+    refocus.current = null;
+  }, [html]);
+
+  const v = ed ? Number(ed.text.trim().replace(',', '.')) : NaN;
+  const bad = !!ed && !(Number.isFinite(v) && v > 0);
+  const closed = useRef(false);   // the input's blur after Enter/Escape must not apply twice
+  const close = (apply: boolean, keepFocus: boolean) => {
+    if (!ed || closed.current) return;
+    closed.current = true;
+    setEd(null);
+    const def = DIM_EDITS[ed.id];
+    const changed = apply && !bad && ed.text.trim() !== fmt(def.value(p));
+    if (keepFocus) {
+      if (changed) refocus.current = ed.id;
+      else (host.current?.querySelector(`[data-edit="${ed.id}"]`) as HTMLElement | null)?.focus();
+    }
+    if (changed) onEdit(def.param, Number(def.toParam(v, p).toFixed(4)));
+  };
+
+  return (
+    <div class="dwg" ref={host}
+      onClick={(e) => { const g = (e.target as Element).closest('[data-edit]'); if (g) open(g); }}
+      onKeyDown={(e) => {
+        const g = e.target as Element;
+        if ((e.key === 'Enter' || e.key === 'F2') && g.matches?.('[data-edit]')) { e.preventDefault(); open(g); }
+      }}>
+      <div dangerouslySetInnerHTML={{ __html: html }} />
+      {ed && (
+        <span class="dim-edit" data-invalid={bad} style={`left: ${ed.x}px; top: ${ed.y}px; min-width: ${Math.max(ed.w + 16, 96)}px`}>
+          <input ref={input} type="text" inputMode="decimal" autoComplete="off" spellcheck={false} value={ed.text}
+            aria-label={`${DIM_EDITS[ed.id].label}, mm`} aria-invalid={bad}
+            onInput={(e) => setEd({ ...ed, text: e.currentTarget.value })}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') { e.preventDefault(); close(true, true); }
+              else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(false, true); }
+            }}
+            onBlur={() => close(true, false)} />
+          <span>mm</span>
+        </span>
+      )}
     </div>
   );
 }
