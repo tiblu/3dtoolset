@@ -37,6 +37,7 @@ export const IconStepFwd = (p: P) => <I size={16} {...p}><path d="m7 5 9 7-9 7zM
 export const IconUp = (p: P) => <I size={14} {...p}><path d="m6 15 6-6 6 6" /></I>;
 export const IconDown = (p: P) => <I size={14} {...p}><path d="m6 9 6 6 6-6" /></I>;
 export const IconReload = (p: P) => <I size={16} {...p}><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7" /></I>;
+export const IconUndo = (p: P) => <I size={16} {...p}><path d="M9 14 4 9l5-5" /><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" /></I>;
 export const IconClose = (p: P) => <I size={16} {...p}><path d="M6 6l12 12M18 6 6 18" /></I>;
 export const IconWarn = (p: P) => <I size={16} {...p}><path d="M12 3 2 20h20z" /><path d="M12 10v4M12 17h.01" /></I>;
 

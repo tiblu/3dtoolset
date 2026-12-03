@@ -9,9 +9,9 @@ import { toBinarySTL } from '../../core/mesh/stl.ts';
 import { to3MF } from '../../core/mesh/threemf.ts';
 import { replaceQuery } from '../router.ts';
 import { addRecent, pref, setPref } from '../store.ts';
-import { CapView } from './CapView.tsx';
+import { CapView, UndoButton } from './CapView.tsx';
 import { alertToast } from '../app.tsx';
-import { IconCheck, IconChevron, IconCube, IconDownload, IconLink, IconRuler, IconTerminal, IconWarn } from '../icons.tsx';
+import { IconCheck, IconChevron, IconUndo, IconCube, IconDownload, IconLink, IconRuler, IconTerminal, IconWarn } from '../icons.tsx';
 
 const COMMON = ['20x20x2', '30x30x2', '40x40x2', '30x40x2', '70x70x4'];
 
@@ -168,6 +168,34 @@ export function EndCapPage({ query }: { query: string }) {
     return r2.ok ? def.value(r2.p) : null;
   };
 
+  /** Would the cap build with this Advanced value? */
+  const builds = (param: string, value: number) => resolve({ ...s, overrides: { ...s.overrides, [param]: value } }).ok;
+  /** An Advanced value the cap can't be built with: it differs from the last cap that could. */
+  const goodOverrides = lastGood.current?.settings.overrides;
+  const brokeIt = (key: string) => !r.ok && (r.kind === 'build' || r.field === 'overrides') && !!goodOverrides && s.overrides[key] !== goodOverrides[key];
+  const undoAdv = (key: string) => {
+    const prev = goodOverrides?.[key];
+    setAdv(key, prev === undefined ? '' : fmtG(prev));
+    document.getElementById(`adv-${key}`)?.focus();
+  };
+
+  /** Back to the last cap that could be built, from the error card: what changed since, in words. */
+  const good = !r.ok ? lastGood.current?.settings ?? null : null;
+  const undoWhat = good ? [
+    ...(good.size.trim() !== s.size.trim() ? [`size ${good.size}`] : []),
+    ...(good.odTol !== s.odTol || good.idTol !== s.idTol ? [`tolerance ±${fmtG(good.odTol)} / ±${fmtG(good.idTol)}`] : []),
+    ...(good.material !== s.material ? [MATERIALS.find((m) => m.key === good.material)?.name ?? good.material] : []),
+    ...(good.fit !== s.fit ? [good.fit === 'stiff' ? 'Stiff' : 'Standard'] : []),
+    ...ADVANCED.filter((a) => good.overrides[a.key] !== s.overrides[a.key])
+      .map((a) => `${a.label.toLowerCase()} ${a.key in good.overrides ? fmtG(good.overrides[a.key]) + (a.unit ? ` ${a.unit}` : '') : 'auto'}`),
+  ] : [];
+  const undoAll = () => {
+    if (!good) return;
+    setS({ ...good, view: s.view });
+    setSizeText(good.size); setTolText([fmtG(good.odTol), fmtG(good.idTol)]);
+    setAdvText(Object.fromEntries(Object.entries(good.overrides).map(([k, v]) => [k, fmtG(v)])));
+  };
+
   const sizeErr = !r.ok && r.kind === 'input' && r.field === 'size' ? r.message : null;
   const buildErr = !r.ok && r.kind === 'build' ? r : null;
   const otherErr = !r.ok && r.kind === 'input' && r.field !== 'size' ? r.message : null;
@@ -321,19 +349,25 @@ export function EndCapPage({ query }: { query: string }) {
               <ul class="adv-list">
                 {ADVANCED.map((a) => {
                   const v = advText[a.key] ?? '';
-                  const bad = v.trim() !== '' && !Number.isFinite(Number(v.replace(',', '.')));
+                  const broke = brokeIt(a.key);
+                  const bad = (v.trim() !== '' && !Number.isFinite(Number(v.replace(',', '.')))) || broke;
+                  const prev = goodOverrides?.[a.key];
                   return (
                     <li key={a.key}>
                       <label for={`adv-${a.key}`}><span>{a.label}</span><span class="code">{a.key}</span></label>
                       <span class="adv-in" data-set={a.key in s.overrides} data-invalid={bad}>
                         <input id={`adv-${a.key}`} type="text" inputMode="decimal" autoComplete="off" placeholder={p ? `auto ${a.auto(p)}` : 'auto'} value={v}
+                          aria-invalid={bad} aria-describedby={broke ? 'adv-broke' : undefined}
                           onInput={(e) => setAdv(a.key, e.currentTarget.value)} />
-                        <span>{a.unit}</span>
+                        {broke
+                          ? <UndoButton back={prev === undefined ? (p ? `auto ${a.auto(p)}${a.unit ? ` ${a.unit}` : ''}` : null) : `${fmtG(prev)}${a.unit ? ` ${a.unit}` : ''}`} onUndo={() => undoAdv(a.key)} />
+                          : <span>{a.unit}</span>}
                       </span>
                     </li>
                   );
                 })}
               </ul>
+              {ADVANCED.some((a) => brokeIt(a.key)) && <div id="adv-broke" class="hint" style="color: var(--error-soft)" role="alert">The cap can't be built with the value in red. Change it, or undo.</div>}
               {custom && <button type="button" class="btn small" style="align-self: flex-start" onClick={() => { update({ overrides: {} }); setAdvText({}); }}>Clear all: back to {s.fit === 'stiff' ? 'Stiff' : 'Standard'}</button>}
             </div>
           )}
@@ -407,11 +441,11 @@ export function EndCapPage({ query }: { query: string }) {
         </div>
 
         <CapView mesh={mesh} meshP={meshP} p={shown?.p ?? null} visible={s.view === '3d'} dim={!r.ok} sizeKey={tube ? tube.join('x') : ''}
-          custom={shown?.grip === 'Custom'} autoOf={autoOf} onEdit={(k, v) => setAdv(k, fmtG(v))} />
+          custom={shown?.grip === 'Custom'} overrides={s.overrides} autoOf={autoOf} onEdit={(k, v) => setAdv(k, v === null ? '' : fmtG(v))} />
 
         {s.view === 'dims' && shown && (
           <div class={`sheet${!r.ok ? ' dim' : ''}`}>
-            <Dimensions r={shown} volume={mesh?.volume ?? null} onEdit={(k, v) => setAdv(k, fmtG(v))} />
+            <Dimensions r={shown} volume={mesh?.volume ?? null} broken={!r.ok} overrides={s.overrides} builds={builds} onEdit={(k, v) => setAdv(k, v === null ? '' : fmtG(v))} />
           </div>
         )}
         {!shown && <div class="drop"><div class="card-error"><div class="t">Nothing to show yet</div><div>Type a tube size such as 70x70x4.</div></div></div>}
@@ -422,7 +456,12 @@ export function EndCapPage({ query }: { query: string }) {
               <div class="t">This cap can't be built</div>
               <ul>{buildErr.reasons.map((x) => <li key={x}>{x}</li>)}</ul>
               <div class="row">
-                <BuildFixes s={s} apply={(size) => { setSizeText(size); update({ size }); }} openAdvanced={() => { setAdvOpen(true); setPref('endcapAdvanced', true); }} />
+                {!!undoWhat.length && (
+                  <button type="button" class="btn small primary" title={`Back to ${undoWhat.join(', ')}`} aria-label={`Undo: back to ${undoWhat.join(', ')}`} onClick={undoAll}>
+                    <IconUndo size={14} />Undo
+                  </button>
+                )}
+                <BuildFixes s={s} primary={!undoWhat.length} apply={(size) => { setSizeText(size); update({ size }); }} openAdvanced={() => { setAdvOpen(true); setPref('endcapAdvanced', true); }} />
               </div>
               <div class="small muted">Download is off until the cap can be built.</div>
             </div>
@@ -437,12 +476,12 @@ export function EndCapPage({ query }: { query: string }) {
   );
 }
 
-function BuildFixes({ s, apply, openAdvanced }: { s: EndCapSettings; apply: (size: string) => void; openAdvanced: () => void }) {
+function BuildFixes({ s, primary, apply, openAdvanced }: { s: EndCapSettings; primary: boolean; apply: (size: string) => void; openAdvanced: () => void }) {
   // the smallest common size that builds with the same settings
   const better = COMMON.find((c) => c !== s.size.trim() && resolve({ ...s, size: c }).ok);
   return (
     <>
-      {better && <button type="button" class="btn small primary" onClick={() => apply(better)}>Use {better}</button>}
+      {better && <button type="button" class={`btn small${primary ? ' primary' : ''}`} onClick={() => apply(better)}>Use {better}</button>}
       <button type="button" class="btn small" onClick={openAdvanced}>Open Advanced</button>
     </>
   );
@@ -490,7 +529,10 @@ function StrainMeter({ r }: { r: Resolved }) {
   );
 }
 
-function Dimensions({ r, volume, onEdit }: { r: Resolved; volume: number | null; onEdit: (param: string, value: number) => void }) {
+function Dimensions({ r, volume, broken, overrides, builds, onEdit }: {
+  r: Resolved; volume: number | null; broken: boolean; overrides: Record<string, number>;
+  builds: (param: string, value: number) => boolean; onEdit: (param: string, value: number | null) => void;
+}) {
   const p = r.p;
   const plan = useMemo(() => planSvg(p, 'pl', true), [p]);
   const section = useMemo(() => sectionSvg(p, 'se', true), [p]);
@@ -504,12 +546,12 @@ function Dimensions({ r, volume, onEdit }: { r: Resolved; volume: number | null;
   return (
     <div class="sheet-inner">
       <figure class="fig plan">
-        <EditableDrawing html={plan} p={p} onEdit={onEdit} />
+        <EditableDrawing html={plan} p={p} broken={broken} overrides={overrides} builds={builds} onEdit={onEdit} />
         <figcaption><span><b>A</b> · Plan, cut at the bump peak, looking down</span><span>mm</span></figcaption>
       </figure>
       <div class="col">
         <figure class="fig">
-          <EditableDrawing html={section} p={p} onEdit={onEdit} />
+          <EditableDrawing html={section} p={p} broken={broken} overrides={overrides} builds={builds} onEdit={onEdit} />
           <figcaption><span><b>B</b> · Section through a finger, print orientation (head on the bed)</span></figcaption>
         </figure>
         <div class="panel-card">
@@ -549,10 +591,15 @@ interface DimEditing { id: string; text: string; x: number; y: number; w: number
 
 /** A drawing whose dimensions open a small editor on their value: click, or Enter when focused.
  *  Enter or leaving the field applies it, Escape cancels. */
-function EditableDrawing({ html, p, onEdit }: { html: string; p: CapSize; onEdit: (param: string, value: number) => void }) {
+function EditableDrawing({ html, p, broken, overrides, builds, onEdit }: {
+  html: string; p: CapSize; broken: boolean; overrides: Record<string, number>;
+  builds: (param: string, value: number) => boolean; onEdit: (param: string, value: number | null) => void;
+}) {
   const host = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const [ed, setEd] = useState<DimEditing | null>(null);
+  // a value the cap can't be built with: the editor stays open on it, red, with an undo
+  const [fail, setFail] = useState<{ id: string; text: string; param: string; prev: number | undefined } | null>(null);
   const refocus = useRef<string | null>(null);
 
   const open = (g: Element) => {
@@ -570,21 +617,52 @@ function EditableDrawing({ html, p, onEdit }: { html: string; p: CapSize; onEdit
     (host.current?.querySelector(`[data-edit="${refocus.current}"]`) as HTMLElement | null)?.focus();
     refocus.current = null;
   }, [html]);
+  // the cap builds again (fixed somewhere else): the failed editor goes
+  useEffect(() => {
+    if (broken || !fail) return;
+    if (ed?.id === fail.id && ed.text.trim() === fail.text) setEd(null);
+    setFail(null);
+  }, [broken]);
 
   const v = ed ? Number(ed.text.trim().replace(',', '.')) : NaN;
-  const bad = !!ed && !(Number.isFinite(v) && v > 0);
+  const failedHere = !!ed && broken && fail?.id === ed.id;
+  const showFailed = failedHere && ed!.text.trim() === fail!.text;
+  const bad = !!ed && (!(Number.isFinite(v) && v > 0) || showFailed);
   const closed = useRef(false);   // the input's blur after Enter/Escape must not apply twice
+  const focusDim = (id: string) => (host.current?.querySelector(`[data-edit="${id}"]`) as HTMLElement | null)?.focus();
   const close = (apply: boolean, keepFocus: boolean) => {
     if (!ed || closed.current) return;
+    if (apply && showFailed) return; // nothing new to apply: stay on the value, with its undo
+    const def = DIM_EDITS[ed.id];
+    const text = ed.text.trim();
+    const changed = apply && Number.isFinite(v) && v > 0 && text !== (failedHere ? fail!.text : fmt(def.value(p)));
+    if (changed) {
+      const value = Number(def.toParam(v, p).toFixed(4));
+      if (!builds(def.param, value)) {
+        // apply it anyway (the error says why), but keep the field open on it
+        setFail({ id: ed.id, text, param: def.param, prev: failedHere && fail!.param === def.param ? fail!.prev : overrides[def.param] });
+        setEd({ ...ed, text });
+        onEdit(def.param, value);
+        return;
+      }
+    }
     closed.current = true;
     setEd(null);
-    const def = DIM_EDITS[ed.id];
-    const changed = apply && !bad && ed.text.trim() !== fmt(def.value(p));
+    if (changed || !apply) setFail(null);
     if (keepFocus) {
       if (changed) refocus.current = ed.id;
-      else (host.current?.querySelector(`[data-edit="${ed.id}"]`) as HTMLElement | null)?.focus();
+      else focusDim(ed.id);
     }
     if (changed) onEdit(def.param, Number(def.toParam(v, p).toFixed(4)));
+  };
+  const undo = () => {
+    if (!fail || !ed) return;
+    const id = ed.id;
+    closed.current = true;
+    setEd(null);
+    setFail(null);
+    onEdit(fail.param, fail.prev ?? null);
+    requestAnimationFrame(() => focusDim(id));
   };
 
   return (
@@ -598,14 +676,16 @@ function EditableDrawing({ html, p, onEdit }: { html: string; p: CapSize; onEdit
       {ed && (
         <span class="dim-edit" data-invalid={bad} style={`left: ${ed.x}px; top: ${ed.y}px; min-width: ${Math.max(ed.w + 16, 96)}px`}>
           <input ref={input} type="text" inputMode="decimal" autoComplete="off" spellcheck={false} value={ed.text}
-            aria-label={`${DIM_EDITS[ed.id].label}, mm`} aria-invalid={bad}
+            aria-label={`${DIM_EDITS[ed.id].label}, mm${showFailed ? ". The cap can't be built with this value" : ''}`} aria-invalid={bad}
             onInput={(e) => setEd({ ...ed, text: e.currentTarget.value })}
             onKeyDown={(e) => {
               if (e.key === 'Enter') { e.preventDefault(); close(true, true); }
               else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(false, true); }
             }}
             onBlur={() => close(true, false)} />
-          <span>mm</span>
+          {showFailed
+            ? <UndoButton back={DIM_EDITS[ed.id].value(p)} onUndo={undo} />
+            : <span>mm</span>}
         </span>
       )}
     </div>

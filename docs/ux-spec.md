@@ -195,7 +195,9 @@ kept in the link (`&view=dims`).
     - Screen readers get the same text as each group's accessible name.
   - **Edit a dimension on the drawing:** click its value (or Enter / F2 when it has focus) and a
     small field opens on the label. Enter or leaving the field applies it, Escape cancels; a
-    value that isn't a positive number is ignored. Every dimension except "45° max overhang"
+    value that isn't a positive number is ignored. A value the cap can't be built with is
+    applied, but the field stays open on it, red, with an undo button in place of "mm" (see
+    "A value the cap can't be built with" below); the sheet fades, the field does not. Every dimension except "45° max overhang"
     is editable, and an edit is an Advanced value like any other (Grip turns Custom, the link
     and command line carry it, Clear all removes it). Sizes the drawing derives move their
     base value so the cap gets exactly the typed size: head → `head_overhang`, across bumps
@@ -214,7 +216,12 @@ kept in the link (`&view=dims`).
   - **Click** it (tap on touch): the card gets fields, the main one focused. Enter or leaving
     a field applies it, Escape or × closes; "auto 28" under a field shows the value without
     the override. The field in focus is the size drawn on the model (its label turns lime),
-    so you see which dimension you are about to change; the card stays where it is and the
+    so you see which dimension you are about to change. A value the cap can't be built with
+    is still applied (the model greys out, the build error shows), but the field keeps what was
+    typed, turns red and gets an undo button in place of "mm": it puts back the value from
+    before the cap broke (however many bad values were tried since) and the model builds
+    again. A card line says "The cap can't be built with this value. Change it, or undo."
+    Text that isn't a positive number is not applied: the field is red until fixed; the card stays where it is and the
     value label slides along its line to stay clear of the card. The model rebuilds in place,
     the camera stays put. A drag still orbits:
     only a click that moved under 5 px opens the card. Clicking empty space closes it.
@@ -225,6 +232,22 @@ kept in the link (`&view=dims`).
     rectangular cap), thickness, corner radius · bed-edge chamfer → chamfer.
   - The floor of a slot or of the gap counts as that slot or gap, so a narrow slot is easy to
     point at.
+
+- **A value the cap can't be built with** (same in the Advanced panel, on the drawing and in
+  the 3D card): it is applied, so the build error says why, but it is not reverted. The field
+  keeps what was typed, turns red, and an undo button takes the place of its unit. Undo puts
+  back the value from before the cap broke (however many bad values were tried since; "back
+  to auto" when there was no value), the model builds again and the focus returns to the
+  field or dimension. A line says "The cap can't be built with this value. Change it, or
+  undo." The Advanced panel applies as you type, so its field turns red while the value
+  can't be built and clears as soon as one can; the red field is the one that differs from
+  the last cap that could be built.
+  The "This cap can't be built" card has an **Undo** button too, first and primary, next to
+  "Open Advanced" (and "Use 30x30x2" when a common size would build): it goes back to the
+  last cap that could be built, everything that changed since (Advanced values, size,
+  tolerance, material, grip); its accessible name lists them, e.g. "Undo: back to bump
+  interference auto, slot width auto". It is not shown when no cap has been built yet (a
+  broken link opened directly).
 
 Status in the toolbar: "Model up to date" / "Updating…".
 

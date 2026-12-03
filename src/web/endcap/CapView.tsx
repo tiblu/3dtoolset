@@ -11,7 +11,7 @@ import type { CapSize } from '../../core/endcap/sizing.ts';
 import { DIM_EDITS, fmt } from '../../core/endcap/drawing.ts';
 import { classifyTriangles, partAt, partInfo, type PartInfo, type PartRef } from '../../core/endcap/parts.ts';
 import { Viewport } from '../viewport.ts';
-import { IconCheck, IconClose } from '../icons.tsx';
+import { IconCheck, IconClose, IconUndo, IconWarn } from '../icons.tsx';
 
 type V3 = [number, number, number];
 interface Pick { part: PartRef; hit: V3 }
@@ -19,7 +19,7 @@ interface Pick { part: PartRef; hit: V3 }
 const MODEL = new THREE.Color(0xff8a1f);
 const TINT = new THREE.Color(0xff8a1f).lerp(new THREE.Color(0x96db02), 0.72);
 
-export function CapView({ mesh, meshP, p, visible, dim, sizeKey, custom, autoOf, onEdit }: {
+export function CapView({ mesh, meshP, p, visible, dim, sizeKey, custom, overrides, autoOf, onEdit }: {
   mesh: TriMesh | null;
   /** the sizes `mesh` was built from */
   meshP: CapSize | null;
@@ -29,8 +29,11 @@ export function CapView({ mesh, meshP, p, visible, dim, sizeKey, custom, autoOf,
   /** grip shows as Custom */
   custom: boolean;
   /** the size without its override, or null when it is not overridden */
+  /** the Advanced values now, for undo */
+  overrides: Record<string, number>;
   autoOf: (id: string) => number | null;
-  onEdit: (param: string, value: number) => void;
+  /** null removes the override */
+  onEdit: (param: string, value: number | null) => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const vp = useRef<Viewport | null>(null);
@@ -227,7 +230,7 @@ export function CapView({ mesh, meshP, p, visible, dim, sizeKey, custom, autoOf,
           </svg>
           <span ref={label} class="part-dim-label" aria-hidden="true">{drawn?.label}</span>
           {open
-            ? <PartEditor key={open.part.key} cardRef={card} info={info} p={p!} field={field} onField={setField} custom={custom} autoOf={autoOf} onEdit={onEdit} onClose={close} />
+            ? <PartEditor key={open.part.key} cardRef={card} info={info} p={p!} field={field} onField={setField} custom={custom} broken={dim} overrides={overrides} autoOf={autoOf} onEdit={onEdit} onClose={close} />
             : <PartCard cardRef={card} info={info} />}
         </>
       )}
@@ -251,28 +254,48 @@ function PartCard({ cardRef, info }: { cardRef: { current: HTMLDivElement | null
   );
 }
 
-function PartEditor({ cardRef, info, p, field, onField, custom, autoOf, onEdit, onClose }: {
+/** The last applied field, kept while the cap can't be built with it. */
+interface Failed { id: string; text: string; param: string; prev: number | undefined }
+
+function PartEditor({ cardRef, info, p, field, onField, custom, broken, overrides, autoOf, onEdit, onClose }: {
   cardRef: { current: HTMLDivElement | null }; info: PartInfo; p: CapSize; custom: boolean;
   /** the focused field, drawn on the model */
   field: number | null; onField: (i: number | null) => void;
-  autoOf: (id: string) => number | null; onEdit: (param: string, value: number) => void; onClose: () => void;
+  /** the cap can't be built with the values now; `p` is then the last cap that could */
+  broken: boolean; overrides: Record<string, number>;
+  autoOf: (id: string) => number | null; onEdit: (param: string, value: number | null) => void; onClose: () => void;
 }) {
   const [text, setText] = useState<Record<string, string>>({});
   const [done, setDone] = useState(false);
+  const [last, setLast] = useState<Failed | null>(null);
   const first = useRef<HTMLInputElement>(null);
+  const inputs = useRef<Record<string, HTMLInputElement | null>>({});
   useEffect(() => { first.current?.focus(); first.current?.select(); }, []);
+  // the field that broke the cap keeps what was typed, until the cap builds again
+  const failed = broken && last ? last : null;
+  useEffect(() => { if (!broken && last) setLast(null); });
 
-  const shown = (id: string, v: number) => text[id] ?? fmt(v);
+  const shown = (id: string, v: number) => text[id] ?? (failed?.id === id ? failed.text : fmt(v));
   const num = (s: string) => Number(s.trim().replace(',', '.'));
   const apply = (id: string, v: number) => {
     const s = text[id];
     setText((t) => { const n = { ...t }; delete n[id]; return n; });
     if (s === undefined) return;
     const x = num(s);
-    if (!(Number.isFinite(x) && x > 0) || fmt(x) === fmt(v)) return;
+    if (!(Number.isFinite(x) && x > 0)) return;
+    if (failed?.id === id ? s.trim() === failed.text.trim() : fmt(x) === fmt(v)) return;
     const def = DIM_EDITS[id];
+    // undo goes back to the value before the cap broke, however often the field is retried
+    const prev = failed && failed.param === def.param ? failed.prev : overrides[def.param];
+    setLast({ id, text: s.trim(), param: def.param, prev });
     onEdit(def.param, Number(def.toParam(x, p).toFixed(4)));
     setDone(true);
+  };
+  const undo = (f: Failed) => {
+    setLast(null);
+    setText((t) => { const n = { ...t }; delete n[f.id]; return n; });
+    onEdit(f.param, f.prev ?? null);
+    inputs.current[f.id]?.focus();
   };
 
   return (
@@ -285,26 +308,43 @@ function PartEditor({ cardRef, info, p, field, onField, custom, autoOf, onEdit, 
       <div class="fields">
         {info.fields.map((f, i) => {
           const t = shown(f.id, f.value);
-          const bad = !(Number.isFinite(num(t)) && num(t) > 0);
+          const isFailed = failed?.id === f.id && text[f.id] === undefined;
+          const bad = !(Number.isFinite(num(t)) && num(t) > 0) || isFailed;
           const auto = autoOf(f.id);
+          const back = isFailed && failed ? (failed.prev === undefined ? auto : DIM_EDITS[f.id].value(p)) : null;
           return (
             <label key={f.id} class={i === (field ?? info.main) ? 'main' : ''}>
               <span class="l"><span>{f.label}</span>{auto !== null && <span class="auto">auto {fmt(auto)}</span>}</span>
               <span class="in" data-invalid={bad}>
-                <input ref={i === info.main ? first : undefined} type="text" inputMode="decimal" autoComplete="off" spellcheck={false}
+                <input ref={(el) => { inputs.current[f.id] = el; if (i === info.main) first.current = el; }}
+                  type="text" inputMode="decimal" autoComplete="off" spellcheck={false}
                   value={t} aria-label={`${info.title} ${f.label.toLowerCase()}, ${unit(f.id)}`} aria-invalid={bad}
+                  aria-describedby={isFailed ? 'part-card-err' : undefined}
                   onInput={(e) => setText((x) => ({ ...x, [f.id]: e.currentTarget.value }))}
                   onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); apply(f.id, f.value); } }}
                   onFocus={() => onField(i)}
                   onBlur={() => { apply(f.id, f.value); onField(null); }} />
-                <span>mm</span>
+                {isFailed && failed
+                  ? <UndoButton back={back} onUndo={() => undo(failed)} />
+                  : <span>mm</span>}
               </span>
             </label>
           );
         })}
       </div>
-      {done && <div class="ok"><IconCheck size={14} />Model updated{custom ? ' · Grip is now Custom' : ''}</div>}
+      {failed
+        ? <div class="err" id="part-card-err" role="alert"><IconWarn size={14} />The cap can't be built with this value. Change it, or undo.</div>
+        : done && <div class="ok"><IconCheck size={14} />Model updated{custom ? ' · Grip is now Custom' : ''}</div>}
       <div class="foot">Enter applies · Esc closes · same values as Advanced</div>
     </div>
+  );
+}
+
+/** In a field whose value the cap can't be built with: puts back the value from before. */
+export function UndoButton({ back, onUndo }: { back: number | string | null; onUndo: () => void }) {
+  const what = back === null ? 'Undo, back to auto' : `Undo, back to ${typeof back === 'number' ? `${fmt(back)} mm` : back}`;
+  return (
+    <button type="button" class="field-undo" title={what} aria-label={what}
+      onMouseDown={(e) => e.preventDefault()} onClick={onUndo}><IconUndo size={14} /></button>
   );
 }

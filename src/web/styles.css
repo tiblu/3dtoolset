@@ -150,6 +150,10 @@ legend { padding: 0; margin-bottom: 8px; }
 .adv-in[data-invalid='true'] { border-color: var(--error); }
 .adv-in input { flex: 1 1 auto; min-width: 0; width: 40px; border: none; background: transparent; color: var(--text); font-family: var(--mono); font-size: 13px; outline: none; }
 .adv-in span { font-size: 11px; color: var(--text-3); }
+.adv-in[data-invalid='true'] { box-shadow: 0 0 0 3px rgba(255, 107, 107, 0.2); }
+/* undo in a field whose value the cap can't be built with (Advanced, drawing, 3D card) */
+.field-undo { flex: 0 0 auto; width: 28px; height: 28px; margin-right: -4px; display: grid; place-items: center; border-radius: 6px; border: none; background: rgba(255, 107, 107, 0.14); color: var(--error-soft); cursor: pointer; }
+.field-undo:hover { background: rgba(255, 107, 107, 0.26); color: #fff; }
 
 /* ---------- preview ---------- */
 .preview { flex: 1 1 auto; min-width: 0; min-height: 0; position: relative; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; background: radial-gradient(ellipse at 50% 55%, #151A21 0%, #0B0D10 70%); }
@@ -185,7 +189,8 @@ legend { padding: 0; margin-bottom: 8px; }
 .sheet { grid-row: 2 / 4; grid-column: 1; overflow: auto; padding: 0 16px 16px; display: flex; justify-content: center; align-items: flex-start;
   background-image: linear-gradient(rgba(255,255,255,0.025) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.025) 1px, transparent 1px); background-size: 25px 25px; }
 .sheet-inner { width: 100%; max-width: 1180px; display: flex; flex-wrap: wrap; gap: 16px; justify-content: center; align-items: flex-start; }
-.sheet.dim .sheet-inner { opacity: 0.4; }
+/* can't build: the sheet fades, but not a field being edited on it */
+.sheet.dim .dwg > div, .sheet.dim figcaption, .sheet.dim .col > :not(.fig) { opacity: 0.4; }
 .fig { margin: 0; border-radius: 12px; border: 1px solid var(--border); background: rgba(21, 24, 29, 0.92); padding: 12px; display: flex; flex-direction: column; gap: 8px; }
 .fig.plan { flex: 1 1 520px; max-width: 584px; }
 .fig figcaption { font-size: 12px; color: var(--text-2); display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
@@ -328,6 +333,8 @@ dialog td:first-child { width: 40%; }
 .part-card .in input { flex: 1 1 auto; min-width: 0; width: 40px; border: none; background: transparent; color: var(--text); font: 14px var(--mono); outline: none; }
 .part-card .in > span { font-size: 11px; color: var(--text-3); }
 .part-card .ok { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--good); border-top: 1px solid var(--border); padding-top: 8px; }
-.part-card .ok + .foot { border-top: none; padding-top: 0; margin-top: -4px; }
+.part-card .err { display: flex; align-items: flex-start; gap: 6px; font-size: 12px; line-height: 1.4; color: var(--error-soft); border-top: 1px solid var(--border); padding-top: 8px; }
+.part-card .err svg { flex: 0 0 auto; margin-top: 1px; }
+.part-card .err + .foot, .part-card .ok + .foot { border-top: none; padding-top: 0; margin-top: -4px; }
 .part-card .icon-btn { width: 32px; height: 32px; display: grid; place-items: center; border-radius: 8px; border: 1px solid var(--border); background: transparent; color: var(--text-2); cursor: pointer; }
 .part-card .icon-btn:hover { color: var(--text); border-color: var(--border-2); }
