@@ -3,11 +3,9 @@
     python3 scripts/make_previews.py            # (re)write public/previews/ and src/web/previews.json
 
 For each tool it opens the real page in headless Chrome (against a Vite dev server it
-starts), hides the overlays, frames the 3D view and turns the camera once around the
-model. Out come, per tool:
-    public/previews/<slug>.webp   the still (first frame), shown on the card
-    public/previews/<slug>.mp4    a seamless 360° turntable, played on hover
-and src/web/previews.json with the label and alt text for each card.
+starts), hides the overlays, frames the 3D view and takes one picture. Out come
+public/previews/<slug>.webp, shown on the card, and src/web/previews.json with the label and
+alt text for each card.
 
 Needs: Python Playwright (pip install playwright), Google Chrome or Chromium, ffmpeg.
 Run it again when a tool's look or its default settings change.
@@ -27,7 +25,6 @@ OUT = os.path.join(ROOT, "public", "previews")
 META = os.path.join(ROOT, "src", "web", "previews.json")
 
 W, H = 1120, 700          # card preview, 16:10, 2x for a ~560 px card
-FRAMES, FPS = 144, 24     # 6 s per turn
 CHROME = next((p for p in ("/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser") if os.path.exists(p)), None)
 
 # What each card shows. `zoom` < 1 moves the camera closer than the tool's own framing.
@@ -123,29 +120,16 @@ def capture(browser, base, tool):
         v.resize();  // keep the tool's own framing: it fits the part, not the travel moves
         const t = v.controls.target;
         v.camera.position.sub(t).multiplyScalar({tool['zoom']}).add(t);
-        v.controls.enableDamping = false; v.controls.update();
-        const o = v.camera.position.clone().sub(t);
-        window.__turn = (a) => {{
-            const c = Math.cos(a), s = Math.sin(a);
-            v.camera.position.set(t.x + o.x * c - o.y * s, t.y + o.x * s + o.y * c, t.z + o.z);
-            v.camera.lookAt(t); v.render();
-            return new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-        }};
+        v.controls.enableDamping = false; v.controls.update(); v.render();
+        return new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
     }}""")
+    out = os.path.join(OUT, f"{slug}.webp")
     with tempfile.TemporaryDirectory() as tmp:
-        for i in range(FRAMES):
-            page.evaluate(f"() => window.__turn({i} / {FRAMES} * Math.PI * 2)")
-            page.screenshot(path=os.path.join(tmp, f"f{i:04d}.png"))
-        ff = ["ffmpeg", "-y", "-loglevel", "error"]
-        subprocess.run(ff + ["-i", os.path.join(tmp, "f0000.png"), "-q:v", "86",
-                             os.path.join(OUT, f"{slug}.webp")], check=True)
-        subprocess.run(ff + ["-framerate", str(FPS), "-i", os.path.join(tmp, "f%04d.png"),
-                             "-c:v", "libx264", "-preset", "slow", "-crf", "28", "-pix_fmt", "yuv420p",
-                             "-movflags", "+faststart", "-an", os.path.join(OUT, f"{slug}.mp4")], check=True)
+        png = os.path.join(tmp, "shot.png")
+        page.screenshot(path=png)
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", png, "-q:v", "86", out], check=True)
     page.close()
-    for ext in ("webp", "mp4"):
-        p = os.path.join(OUT, f"{slug}.{ext}")
-        print(f"{os.path.relpath(p, ROOT)}  {os.path.getsize(p) // 1024} KB")
+    print(f"{os.path.relpath(out, ROOT)}  {os.path.getsize(out) // 1024} KB")
     return {"label": label or "", "alt": tool["alt"]}
 
 

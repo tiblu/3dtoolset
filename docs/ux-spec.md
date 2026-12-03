@@ -55,10 +55,9 @@ Hash routes (static hosting friendly):
   over the name, one-line description, tags (file types or outputs) and the tool's first
   actions: "New end cap"; "Open a G-code file" (file picker, then the viewer) and "Try a
   sample". The preview is the tool's own 3D view on the viewport background, with a label
-  naming what it shows ("70 × 70 × 4 · Stiff · PETG", "layer 51 / 61 · Z 10"). On hover or
-  keyboard focus it turns once around the model (a 6 s loop, loaded only then); with
-  reduced motion it stays still. Previews are captured from the running tools by
-  `scripts/make_previews.py` (still + loop in `public/previews/`, labels in
+  naming what it shows ("70 × 70 × 4 · Stiff · PETG", "layer 51 / 61 · Z 10"). It is a
+  still image: no hover animation. Previews are captured from the running tools by
+  `scripts/make_previews.py` (images in `public/previews/`, labels in
   `src/web/previews.json`): re-run it when a tool's look or defaults change. A tool
   without a preview shows its icon.
 - Settings: units (mm only in v1), theme (dark default), storage used + clear.

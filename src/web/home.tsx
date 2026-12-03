@@ -91,35 +91,19 @@ export function Home() {
   );
 }
 
-const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-/** Home card: a still from the tool itself (scripts/make_previews.py), a turntable of it on
- *  hover or focus, and the tool's own first actions. */
+/** Home card: a still from the tool itself (scripts/make_previews.py) and the tool's own
+ *  first actions. */
 function ToolCard({ tool }: { tool: ToolInfo }) {
   const href = `#/${tool.slug}`;
   const shot = (PREVIEWS as Record<string, { label: string; alt: string }>)[tool.slug];
-  const video = useRef<HTMLVideoElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
-  const [playing, setPlaying] = useState(false);
-  const play = () => {
-    const v = video.current;
-    if (!v || reducedMotion()) return;
-    v.currentTime = 0; // the still is frame 0, so the turn starts where the picture is
-    v.play().catch(() => {});
-  };
-  const stop = (e?: FocusEvent) => {
-    if (e?.relatedTarget instanceof Node && (e.currentTarget as Node).contains(e.relatedTarget)) return;
-    video.current?.pause(); setPlaying(false);
-  };
   const tags = tool.slug === 'square-tube-end-cap' ? ['Parametric', 'STL · 3MF · STEP'] : tool.accepts ?? [];
   return (
-    <article class="card" onPointerEnter={play} onPointerLeave={() => stop()} onFocusIn={play} onFocusOut={stop}>
+    <article class="card">
       <a class="shot" href={href} tabIndex={-1} aria-hidden="true">
         {shot ? (
           <>
             <img src={`./previews/${tool.slug}.webp`} alt="" loading="lazy" />
-            <video ref={video} src={`./previews/${tool.slug}.mp4`} muted loop playsInline preload="none"
-              class={playing ? 'on' : ''} onPlaying={() => setPlaying(true)} />
             {shot.label && <span class="label">{shot.label}</span>}
           </>
         ) : <span class="tool-icon" style="position: absolute; inset: 0; margin: auto; width: 56px; height: 56px">{(() => { const Ico = TOOL_ICONS[tool.slug] ?? IconCap; return <Ico size={28} />; })()}</span>}
