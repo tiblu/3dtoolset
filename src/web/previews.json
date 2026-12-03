@@ -1,0 +1,10 @@
+{
+  "square-tube-end-cap": {
+    "label": "70 × 70 × 4 · Stiff · PETG",
+    "alt": "The 70 × 70 × 4 end cap in print orientation, head on the bed, fingers up"
+  },
+  "gcode-viewer": {
+    "label": "layer 51 / 61 · Z 10",
+    "alt": "A sample print stopped part-way up, the nozzle marker on its rim"
+  }
+}
