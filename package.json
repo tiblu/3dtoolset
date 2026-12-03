@@ -23,8 +23,6 @@
     "typecheck": "tsc -p tsconfig.core.json --noEmit && tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "fixtures": "python3 scripts/make_fixtures.py",
-    "fixtures:check": "python3 scripts/make_fixtures.py --check",
     "cli": "node dist-cli/3dtoolset.mjs",
     "prepare": "vite build --config vite.cli.config.ts --logLevel warn",
     "previews": "python3 scripts/make_previews.py"

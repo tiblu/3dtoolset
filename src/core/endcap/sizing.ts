@@ -1,7 +1,8 @@
 /**
  * Square / rectangular tube end cap sizing.
  * A 1:1 port of parse_size / finger_layout / size_cap / check / summary from
- * resources/TubeEndCap_70x70/reference_cadquery.py, tested against fixtures/endcap/sizing.json.
+ * the original Python reference (reference_cadquery.py, now only in git history at 06c5e11),
+ * tested against its frozen output in fixtures/endcap/sizing.json.
  * No DOM, no I/O: runs in the browser (worker) and in Node (CLI).
  */
 

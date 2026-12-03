@@ -61,7 +61,10 @@ kbd { font-family: var(--mono); font-size: 11px; padding: 2px 6px; border-radius
 .home h1 { margin: 0; font-size: 28px; letter-spacing: -0.02em; }
 .home-controls { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
 .home-controls .search { flex: 1 1 260px; max-width: 420px; }
-.select { min-height: 44px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--border-2); background: var(--bg); color: var(--text); }
+/* Our own chevron, as far from the right border as the text is from the left (12 px padding + the letters' side bearing ≈ 14 px; the 16 px icon has 4 px of air each side). The browser's arrow sat a few px from the border. */
+.select { appearance: none; -webkit-appearance: none; min-height: 44px; padding: 0 34px 0 12px; border-radius: 10px; border: 1px solid var(--border-2); color: var(--text); cursor: pointer;
+  background: var(--bg) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23A3ACB7' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 10px center / 16px 16px; }
+.select:hover { border-color: #4A525C; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 440px), 1fr)); gap: 20px; }
 .card { display: flex; flex-direction: column; border-radius: 14px; border: 1px solid var(--border); background: var(--panel); color: var(--text); overflow: hidden; transition: border-color .15s, transform .15s; }
 .card:hover, .card:focus-within { border-color: var(--border-2); }

@@ -114,10 +114,10 @@ Z up, millimetres, bed grid 10 mm. Floating, translucent toolbars inside the vie
 
 ## 6. Tool 2 — Square tube end cap generator
 
-Port of `resources/TubeEndCap_70x70/reference_cadquery.py`. Layout: inputs on the left,
-preview in the centre, no right-hand panel. `parse_size`, `parse_tol`,
-`size_cap`, `finger_layout` and `check` are ported 1:1 and unit-tested against
-`reference_cadquery.py … --dry-run` output, so the numbers in the UI always match the CLI.
+Port of the original Python reference `reference_cadquery.py` (removed from the repo; in git
+history at 06c5e11). Layout: inputs on the left, preview in the centre, no right-hand panel.
+`parse_size`, `parse_tol`, `size_cap`, `finger_layout` and `check` were ported 1:1 and are
+unit-tested against its frozen `--dry-run` output, so the numbers in the UI always match the CLI.
 
 ### Inputs (left panel)
 - **Tube size:** one text field, same grammar as the script (`70x70x4`, `30x40x2`, `70x4`
@@ -298,9 +298,10 @@ The language is whatever fits; for this app it is **TypeScript, shared with the 
 - Rule, enforced by the type check (`tsconfig.core.json`): core has no `dom` lib and no `window`/`document`; file
   reading and writing is passed in by each front end. Anything in core is automatically
   available both in the browser and from the command line.
-- No drift is possible: same code, same WASM, so the files are byte-identical. The Python
-  reference (`reference_cadquery.py`) stays as the test oracle: its `--dry-run` output is
-  frozen into golden fixtures (`fixtures/<tool>/*.json`) that core is tested against.
+- No drift is possible: same code, same WASM, so the files are byte-identical. The original
+  Python reference's output is frozen into golden fixtures (`fixtures/<tool>/*.json`) that
+  core is tested against; the reference itself is no longer in the repo, so the TypeScript
+  core is the source of truth and a fixture changes only on purpose.
 
 **Which tools**
 - **Generators** (Square tube end cap and future parametric tools): full output, i.e. the

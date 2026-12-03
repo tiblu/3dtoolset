@@ -1,6 +1,6 @@
 /**
- * End cap solid, built with manifold-3d (WASM) in the same feature order as build() in
- * resources/TubeEndCap_70x70/reference_cadquery.py. Print orientation: the visible face of the
+ * End cap solid, built with manifold-3d (WASM) in the same feature order as build() in the
+ * original Python reference (reference_cadquery.py, in git history at 06c5e11). Print orientation: the visible face of the
  * head is on the bed (Z = 0), the plug points up (+Z).
  */
 import type { CrossSection, Manifold, ManifoldToplevel, Vec2, Vec3 } from 'manifold-3d';

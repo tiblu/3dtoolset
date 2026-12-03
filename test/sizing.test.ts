@@ -20,7 +20,7 @@ function closeTo(actual: unknown, expected: unknown, path: string) {
   }
 }
 
-describe('sizing matches the Python reference', () => {
+describe('sizing matches the frozen Python reference output', () => {
   for (const c of (fixtures as unknown as { cases: Case[] }).cases) {
     const { size, od_tol, id_tol, overrides } = c.input;
     const name = `${size} ${JSON.stringify(overrides)}`;

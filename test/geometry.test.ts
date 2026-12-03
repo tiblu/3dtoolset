@@ -1,43 +1,27 @@
 import { describe, expect, it, beforeAll } from 'vitest';
-import { readFileSync } from 'node:fs';
 import Module, { type ManifoldToplevel } from 'manifold-3d';
 import { unzipSync, strFromU8 } from 'fflate';
 import { DEFAULT_SETTINGS, resolve } from '../src/core/endcap/settings.ts';
 import { buildCap, meshVolume } from '../src/core/endcap/geometry.ts';
 import { readSTL, toBinarySTL } from '../src/core/mesh/stl.ts';
+import reference from '../fixtures/endcap/geometry.json';
 import { to3MF } from '../src/core/mesh/threemf.ts';
 import { DIM_EDITS, planSvg, sectionSvg } from '../src/core/endcap/drawing.ts';
 
 let wasm: ManifoldToplevel;
 beforeAll(async () => { wasm = await Module(); wasm.setup(); });
 
-const REF = 'resources/TubeEndCap_70x70/';
-const cases = [
-  ['70x70x4', 'standard', 'TubeEndCap_70x70.stl'],
-  ['70x70x4', 'stiff', 'TubeEndCap_70x70x4_stiff.stl'],
-  ['30x40x2', 'standard', 'TubeEndCap_30x40x2.stl'],
-  ['30x40x2', 'stiff', 'TubeEndCap_30x40x2_stiff.stl'],
-] as const;
-
-function bbox(P: Float32Array) {
-  const mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity];
-  for (let i = 0; i < P.length; i += 3) for (let k = 0; k < 3; k++) { mn[k] = Math.min(mn[k], P[i + k]); mx[k] = Math.max(mx[k], P[i + k]); }
-  return { mn, mx };
-}
-
-describe('cap mesh matches the CadQuery reference STLs', () => {
-  for (const [size, fit, file] of cases) {
-    it(`${size} ${fit}`, () => {
-      const r = resolve({ ...DEFAULT_SETTINGS, size, fit });
+// volume and bounding box of the original CadQuery STLs, frozen in fixtures/endcap/geometry.json
+describe('cap mesh matches the CadQuery reference', () => {
+  for (const c of reference.cases) {
+    it(`${c.size} ${c.fit}`, () => {
+      const r = resolve({ ...DEFAULT_SETTINGS, size: c.size, fit: c.fit as 'standard' | 'stiff' });
       if (!r.ok) throw new Error(r.message);
       const m = buildCap(wasm, r.p);
-      const ref = readSTL(new Uint8Array(readFileSync(REF + file)));
-      const refVol = meshVolume(ref);
-      expect(Math.abs(m.volume / refVol - 1)).toBeLessThan(0.002); // 0.2 % (curve tessellation)
-      const b = bbox(ref);
+      expect(Math.abs(m.volume / c.volume - 1)).toBeLessThan(0.002); // 0.2 % (curve tessellation)
       for (let k = 0; k < 3; k++) {
-        expect(m.bbox.min[k]).toBeCloseTo(b.mn[k], 1);
-        expect(m.bbox.max[k]).toBeCloseTo(b.mx[k], 1);
+        expect(m.bbox.min[k]).toBeCloseTo(c.bbox_min[k], 1);
+        expect(m.bbox.max[k]).toBeCloseTo(c.bbox_max[k], 1);
       }
     });
   }

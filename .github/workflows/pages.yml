@@ -22,12 +22,7 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
       - run: npm ci
-      # the Python reference is the test oracle: the frozen fixtures must still match it
-      - run: npm run fixtures:check
       - run: npm run typecheck
       - run: npm test
       - run: npm run build

@@ -42,16 +42,19 @@ src/core/   all tool logic in TypeScript, no DOM: runs in the browser (in Web Wo
   mesh/     STL and 3MF writers
 src/web/    the app: Preact + three.js, hash routes, PWA
 src/cli/    the command-line twin
-test/       vitest: golden fixtures, geometry vs reference STLs, CLI, G-code
-fixtures/   golden output of resources/TubeEndCap_70x70/reference_cadquery.py
-scripts/    make_fixtures.py (regenerate or --check the fixtures; Python 3, stdlib only)
+test/       vitest: golden fixtures, geometry vs the reference STLs, CLI, G-code
+fixtures/   frozen output of the original Python/CadQuery reference: sizing numbers, STL volumes
+scripts/    make_previews.py (Home card previews: npm run previews)
 docs/       ux-spec.md
 ```
 
 - `tsconfig.core.json` type-checks `src/core` without DOM types, so core can't depend on the browser.
-- The end cap sizing is a 1:1 port of `reference_cadquery.py`; `npm run fixtures` freezes the
-  Python output into `fixtures/endcap/sizing.json`, and the tests compare every number and the
-  summary text. The generated mesh matches the reference STLs to within 0.03 % volume.
+- The end cap sizing is a 1:1 port of the original Python reference (`reference_cadquery.py`,
+  no longer in the repo; it is in git history at 06c5e11). Its output is frozen in
+  `fixtures/endcap/sizing.json` and the tests compare every number and the summary text. The
+  generated mesh matches the reference STLs (volumes and bounding boxes frozen in
+  `fixtures/endcap/geometry.json`) to within 0.03 % volume. The TypeScript core is now the
+  source of truth: change a fixture only on purpose, when the design changes.
 - The STEP kernel (OpenCascade, 23 MB) loads only the first time someone exports STEP, then
   the service worker keeps it for offline use.
 
