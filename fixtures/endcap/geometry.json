@@ -1,0 +1,69 @@
+{
+ "source": "Volume (mm³) and bounding box of the CadQuery reference STLs, frozen when resources/TubeEndCap_70x70/ was removed. The STLs are in git history at 06c5e11.",
+ "cases": [
+  {
+   "size": "70x70x4",
+   "fit": "standard",
+   "file": "TubeEndCap_70x70.stl",
+   "volume": 25817.111,
+   "bbox_min": [
+    -35.5,
+    -35.5,
+    0.0
+   ],
+   "bbox_max": [
+    35.5,
+    35.5,
+    31.0
+   ]
+  },
+  {
+   "size": "70x70x4",
+   "fit": "stiff",
+   "file": "TubeEndCap_70x70x4_stiff.stl",
+   "volume": 28322.819,
+   "bbox_min": [
+    -35.5,
+    -35.5,
+    0.0
+   ],
+   "bbox_max": [
+    35.5,
+    35.5,
+    31.0
+   ]
+  },
+  {
+   "size": "30x40x2",
+   "fit": "standard",
+   "file": "TubeEndCap_30x40x2.stl",
+   "volume": 8224.839,
+   "bbox_min": [
+    -15.5,
+    -20.5,
+    0.0
+   ],
+   "bbox_max": [
+    15.5,
+    20.5,
+    30.0
+   ]
+  },
+  {
+   "size": "30x40x2",
+   "fit": "stiff",
+   "file": "TubeEndCap_30x40x2_stiff.stl",
+   "volume": 9209.759,
+   "bbox_min": [
+    -15.5,
+    -20.5,
+    0.0
+   ],
+   "bbox_max": [
+    15.5,
+    20.5,
+    30.0
+   ]
+  }
+ ]
+}
