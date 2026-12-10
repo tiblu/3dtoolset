@@ -4,7 +4,8 @@
  * round edges and face neighbours that measuring snaps to. STEP and IGES first load the
  * OpenCascade import kernel (occt-import-js, 7.6 MB, once; the service worker keeps it).
  */
-import { loadModel, needsKernel } from '../../core/cad/info.ts';
+import { isDrawing, loadDrawing, loadModel, needsDwgKernel, needsKernel } from '../../core/cad/info.ts';
+import type { LibreDwgLike } from '../../core/cad/dwg.ts';
 import { measureData } from '../../core/cad/measure.ts';
 import { ReadError } from '../../core/cad/readers.ts';
 import type { OcctModule } from '../../core/cad/brep.ts';
@@ -12,9 +13,9 @@ import type { LengthUnit } from '../../core/units.ts';
 
 const post = (m: unknown, t: Transferable[] = []) => (self as unknown as Worker).postMessage(m, t);
 
-async function fetchWithProgress(url: string, total: number, step: string): Promise<ArrayBuffer> {
+async function fetchWithProgress(url: string, total: number, step: string, what = 'the CAD kernel'): Promise<ArrayBuffer> {
   const res = await fetch(url);
-  if (!res.ok || !res.body) throw new ReadError(`Couldn't load the CAD kernel (${res.status}). Check the connection and try again.`);
+  if (!res.ok || !res.body) throw new ReadError(`Couldn't load ${what} (${res.status}). Check the connection and try again.`);
   total = Number(res.headers.get('content-length')) || total;
   const reader = res.body.getReader();
   const parts: Uint8Array[] = [];
@@ -50,7 +51,30 @@ function loadKernel(): Promise<OcctModule> {
   return kernel;
 }
 
-self.onmessage = async (e: MessageEvent<{ file?: File; sample?: boolean; assume: LengthUnit }>) => {
+let libredwg: Promise<LibreDwgLike> | null = null;
+/** LibreDWG (GPL-3.0, 7.9 MB wasm), for DWG only: DXF is read in TypeScript. */
+function loadLibreDwg(): Promise<LibreDwgLike> {
+  libredwg ??= (async () => {
+    const [{ LibreDwg, createModule }, { default: wasmUrl }] = await Promise.all([
+      import('@mlightcad/libredwg-web'),
+      // the package exports only its entry, so the wasm is imported by path
+      import('../../../node_modules/@mlightcad/libredwg-web/wasm/libredwg-web.wasm?url'),
+    ]);
+    const bytes = await fetchWithProgress(wasmUrl, 7_879_291, 'Loading LibreDWG, the DWG reader', 'the DWG reader');
+    const inst = await (createModule as unknown as (o: object) => Promise<unknown>)({
+      instantiateWasm: (imports: WebAssembly.Imports, done: (i: WebAssembly.Instance) => void) => {
+        WebAssembly.instantiate(bytes, imports).then((r) => done(r.instance));
+        return {};
+      },
+      print: () => {}, printErr: () => {},
+    });
+    return LibreDwg.createByWasmInstance(inst as never) as unknown as LibreDwgLike;
+  })();
+  libredwg.catch(() => { libredwg = null; });
+  return libredwg;
+}
+
+self.onmessage = async (e: MessageEvent<{ file?: File; sample?: boolean; assume: LengthUnit; assume2d?: LengthUnit }>) => {
   try {
     let name: string, bytes: Uint8Array;
     if (e.data.sample) {
@@ -67,6 +91,12 @@ self.onmessage = async (e: MessageEvent<{ file?: File; sample?: boolean; assume:
       name = f.name;
       post({ type: 'progress', step: 'Reading the file' });
       bytes = new Uint8Array(await f.arrayBuffer());
+    }
+    if (isDrawing(name)) {
+      const lib = needsDwgKernel(name) ? await loadLibreDwg() : undefined;
+      post({ type: 'progress', step: 'Reading the drawing' });
+      post({ type: 'done2d', drawing: loadDrawing(name, bytes, e.data.assume2d, lib) });
+      return;
     }
     const occt = needsKernel(name) ? await loadKernel() : undefined;
     post({ type: 'progress', step: occt ? 'Turning the solids into triangles' : 'Reading the triangles' });

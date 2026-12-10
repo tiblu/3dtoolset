@@ -2,18 +2,18 @@
  * CAD Viewer: open a 3D file, turn it around and measure it. Layout and behaviour follow the
  * "Tool 4 · CAD Viewer" boards on the design canvas (Viewer3D, ViewerEmpty, ViewerStates).
  * Reads STEP, IGES and BREP (through OpenCascade) and meshes (STL, 3MF, OBJ, PLY, glTF);
- * 2D drawings come next.
+ * 2D drawings (DXF, DWG through LibreDWG) open in DrawingView.
  */
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import type { LoadedModel } from '../../core/cad/info.ts';
-import { reassumeUnit } from '../../core/cad/info.ts';
+import type { LoadedDrawing, LoadedModel } from '../../core/cad/info.ts';
+import { reassumeDrawing, reassumeUnit } from '../../core/cad/info.ts';
 import { circleFrom3, cornerAngle, distance, faceAngle, faceGap, unpackCircles, type Circle, type V3 } from '../../core/cad/measure.ts';
 import { extOf } from '../../core/cad/readers.ts';
 import { toBinarySTL } from '../../core/mesh/stl.ts';
 import { downloadName, toolBySlug } from '../../core/tools.ts';
 import {
-  formatArea, formatLength, formatNumber, formatSize, formatVolume, IMPERIAL_PRECISIONS, IMPERIAL_UNITS, METRIC_PRECISIONS, METRIC_UNITS,
-  MM_PER, normalizeUnits, UNIT_LABELS, UNIT_NAMES, unitsFor, type LengthUnit, type Precision, type Units,
+  formatArea, formatLength, formatNumber, formatSize, formatVolume, MM_PER, normalizeUnits, UNIT_NAMES, unitsFor,
+  type LengthUnit, type Precision, type Units,
 } from '../../core/units.ts';
 import { alertToast } from '../app.tsx';
 import { IconDownload } from '../icons.tsx';
@@ -22,6 +22,8 @@ import { addRecent, pref, setPref, updateRecent } from '../store.ts';
 import { lastUnits, setLastUnits } from '../units.ts';
 import type { ViewName } from '../viewport.ts';
 import { CadScene, type Drawing, type MeshData, type Snap } from './scene.ts';
+import { sameUnits, UnitsPanel } from './UnitsPanel.tsx';
+import { DrawingView } from './DrawingView.tsx';
 
 const SLUG = 'cad-viewer';
 type Tool = 'select' | 'distance' | 'diameter' | 'angle' | 'area';
@@ -48,7 +50,6 @@ const add = (a: V3, b: V3, s = 1): V3 => [a[0] + b[0] * s, a[1] + b[1] * s, a[2]
 const mid = (a: V3, b: V3): V3 => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2];
 const scaleV = (a: V3, f: number): V3 => [a[0] * f, a[1] * f, a[2] * f];
 const deg = (v: number) => `${v.toFixed(1)}°`;
-const sameUnits = (a: Units, b: Units) => a.unit === b.unit && a.precision === b.precision;
 const kb = (n: number) => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
 
 function scaleMeas(m: Meas, f: number): Meas {
@@ -108,6 +109,7 @@ export function CadViewerPage({ query }: { query: string }) {
   const [hidden, setHidden] = useState<Set<number>>(new Set());
   const [error, setError] = useState<{ name: string; message: string } | null>(null);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
+  const [drawing, setDrawing] = useState<{ l: LoadedDrawing; file: File | null } | null>(null);
   const [units, setUnits] = useState<Units>(lastUnits);
   const [source, setSource] = useState<'file' | 'choice' | 'last'>('last');
   const [banner, setBanner] = useState<{ remember: boolean } | null>(null);
@@ -137,7 +139,8 @@ export function CadViewerPage({ query }: { query: string }) {
     worker.current?.terminate();
     const name = src.file?.name ?? 'sample';
     const ext = src.file ? extOf(src.file.name) : '3mf';
-    const assume = opts.current.assume ?? pref<LengthUnit | null>(`cad.assume.${ext}`, null) ?? 'mm';
+    const remembered = opts.current.assume ?? pref<LengthUnit | null>(`cad.assume.${ext}`, null);
+    const assume = remembered ?? 'mm';
     setPhase('loading'); setStep('Reading the file'); setError(null);
     setMeas([]); setSelected(null); pending.current = []; setPendingN(0); counter.current = 0; setHidden(new Set()); setPct(null);
     const w = new Worker(new URL('./load.worker.ts', import.meta.url), { type: 'module' });
@@ -145,6 +148,23 @@ export function CadViewerPage({ query }: { query: string }) {
     w.onmessage = (e: MessageEvent) => {
       const m = e.data;
       if (m.type === 'progress') { setStep(m.step); setPct(m.total ? { got: m.got, total: m.total } : null); }
+      else if (m.type === 'done2d') {
+        w.terminate(); worker.current = null;
+        const l = m.drawing as LoadedDrawing;
+        const fu = l.drawing.fileUnit;
+        let u: Units, s: typeof source;
+        if (opts.current.units) { u = opts.current.units; s = 'choice'; }
+        else if (fu) { u = unitsFor(fu.unit); s = 'file'; }
+        else { u = lastUnits(); s = 'last'; }
+        setUnits(u); setSource(s); setBanner(null);
+        setLoaded(null); setDrawing({ l, file: src.file ?? null });
+        setPhase('loaded');
+        opts.current = {};
+        if (src.file) {
+          recentId.current = `cad:${src.file.name}`;
+          addRecent({ id: recentId.current, tool: SLUG, title: src.file.name, href: recentHref(s === 'choice' ? u : null, fu ? null : l.sourceUnit) }, src.file);
+        } else recentId.current = null;
+      }
       else if (m.type === 'error') {
         w.terminate(); worker.current = null;
         setError({ name, message: m.known ? m.error : `Something went wrong reading it: ${m.error}` });
@@ -174,6 +194,7 @@ export function CadViewerPage({ query }: { query: string }) {
           setBanner(remembered ? null : { remember: true });
         } else setBanner(null);
         setUnits(u); setSource(s);
+        setDrawing(null);
         setLoaded({ model, mesh, file: src.file ?? null, sampleBytes: m.bytes });
         setPhase('loaded');
         opts.current = {};
@@ -183,10 +204,10 @@ export function CadViewerPage({ query }: { query: string }) {
         } else recentId.current = null;
       }
     };
-    w.postMessage({ ...src, assume });
+    w.postMessage({ ...src, assume, assume2d: remembered ?? undefined });
   };
 
-  const cancelLoad = () => { worker.current?.terminate(); worker.current = null; setPhase(loaded ? 'loaded' : 'empty'); };
+  const cancelLoad = () => { worker.current?.terminate(); worker.current = null; setPhase(loaded || drawing ? 'loaded' : 'empty'); };
 
   const recentHref = (u: Units | null, assume: LengthUnit | null) => {
     const q = new URLSearchParams();
@@ -404,13 +425,22 @@ export function CadViewerPage({ query }: { query: string }) {
   }, [phase, selected]);
 
   // ---------- units ----------
-  const fileUnits = loaded?.model.fileUnit && !loaded.model.format.startsWith('glTF') ? unitsFor(loaded.model.fileUnit.unit) : null;
+  const fileUnits = drawing ? (drawing.l.drawing.fileUnit ? unitsFor(drawing.l.drawing.fileUnit.unit) : null)
+    : loaded?.model.fileUnit && !loaded.model.format.startsWith('glTF') ? unitsFor(loaded.model.fileUnit.unit) : null;
+  /** what a file without units was read as, for its Recent link */
+  const assumedNow = () => (drawing ? (drawing.l.drawing.fileUnit ? null : drawing.l.sourceUnit) : loaded && !loaded.model.fileUnit ? loaded.model.sourceUnit : null);
   const chooseUnits = (u: Units) => {
     setUnits(u);
     setLastUnits(u);
     const fromFile = !!fileUnits && sameUnits(u, fileUnits);
     setSource(fromFile ? 'file' : 'choice');
-    if (recentId.current && loaded) updateRecent(recentId.current, { href: recentHref(fromFile ? null : u, loaded.model.fileUnit ? null : loaded.model.sourceUnit) });
+    if (recentId.current && (loaded || drawing)) updateRecent(recentId.current, { href: recentHref(fromFile ? null : u, assumedNow()) });
+  };
+  const reassume2d = (unit: LengthUnit) => {
+    if (!drawing) return;
+    setDrawing({ ...drawing, l: reassumeDrawing(drawing.l, unit) });
+    setPref(`cad.assume.${extOf(drawing.l.name)}`, unit);
+    if (recentId.current) updateRecent(recentId.current, { href: recentHref(source === 'choice' ? units : null, unit) });
   };
   const assumeUnit = (unit: LengthUnit) => {
     if (!loaded || loaded.model.fileUnit || unit === loaded.model.sourceUnit) return;
@@ -465,6 +495,13 @@ export function CadViewerPage({ query }: { query: string }) {
     onDrop: () => setOver(false),
   };
 
+  if (phase === 'loaded' && drawing) {
+    return (
+      <DrawingView loaded={drawing.l} file={drawing.file} units={units} openPicker={openPicker} input={input} dropHandlers={dropHandlers} onReassume={reassume2d}
+        unitsPanel={<UnitsPanel units={units} source={source} fileUnits={fileUnits} format={drawing.l.drawing.format} metresByStandard={false} onChoose={chooseUnits} />} />
+    );
+  }
+
   if (phase !== 'loaded' || !loaded) {
     return (
       <div class="preview cv-empty" {...dropHandlers}>
@@ -475,14 +512,14 @@ export function CadViewerPage({ query }: { query: string }) {
                 {pct && <span class="mono small muted">{(pct.got / 1e6).toFixed(1)} / {(pct.total / 1e6).toFixed(1)} MB</span>}</div>
               <div class="track"><div class={pct ? '' : 'indeterminate'} style={pct ? `width: ${Math.round((pct.got / pct.total) * 100)}%` : ''} /></div>
               <div class="hint">{pct
-                ? 'Once only: the OpenCascade kernel that reads STEP and IGES. Next time it opens offline.'
+                ? (/LibreDWG/.test(step) ? 'Once only: LibreDWG, which reads DWG files. Next time it opens offline.' : 'Once only: the OpenCascade kernel that reads STEP and IGES. Next time it opens offline.')
                 : 'Read in this browser; the file isn\'t uploaded.'}</div>
               <div class="row" style="justify-content: flex-end"><button type="button" class="btn small" onClick={cancelLoad}>Cancel</button></div>
             </div>
           ) : (
             <div class={`dropzone${over ? ' over' : ''}`}>
               <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 20 7.5v9L12 21 4 16.5v-9z" /><path d="M4 7.5 12 12l8-4.5M12 12v9" /></svg>
-              <h1>Drop a 3D model here</h1>
+              <h1>Drop a model or drawing here</h1>
               <p class="muted" style="margin: 0">View it, turn it around and measure it. The file is read in this browser and never uploaded.</p>
               {error && (
                 <div class="card-error" role="alert" style="text-align: left; width: 100%">
@@ -496,9 +533,9 @@ export function CadViewerPage({ query }: { query: string }) {
               </div>
               <div class="cv-formats">
                 <div><b>Opens now</b><span class="mono">{accepts.join('  ')}</span></div>
-                <div><b>Coming next</b><span class="mono">.dxf .dwg .svg .pdf · .sldprt · .gcode</span></div>
+                <div><b>Coming next</b><span class="mono">.svg .pdf · .sldprt · .gcode</span></div>
               </div>
-              <p class="hint" style="margin: 0">STEP and IGES load a 7.6 MB CAD kernel the first time. STL, OBJ and PLY don't store units: you confirm them once. DWF and DWFx aren't supported.</p>
+              <p class="hint" style="margin: 0">STEP and IGES load a 7.6 MB CAD kernel the first time, DWG a 7.9 MB reader. STL, OBJ and PLY don't store units: you confirm them once. DWF and DWFx aren't supported.</p>
             </div>
           )}
         </div>
@@ -509,9 +546,6 @@ export function CadViewerPage({ query }: { query: string }) {
 
   const m = loaded.model;
   const st = m.stats;
-  const sysList = units.system === 'metric' ? METRIC_UNITS : IMPERIAL_UNITS;
-  const precList = units.system === 'metric' ? METRIC_PRECISIONS : IMPERIAL_PRECISIONS;
-  const pickSystem = (sys: 'metric' | 'imperial') => { if (sys !== units.system) chooseUnits(sys === 'metric' ? (fileUnits?.system === 'metric' ? fileUnits : unitsFor('mm')) : (fileUnits?.system === 'imperial' ? fileUnits : unitsFor('in'))); };
   const curTool = TOOLS.find((t) => t[0] === tool)!;
   const pendingHint = tool === 'distance' && pendingN === 1 ? 'Now click the second point.'
     : tool === 'diameter' && pendingN ? `Point ${pendingN + 1} of 3 on the curve.`
@@ -538,30 +572,7 @@ export function CadViewerPage({ query }: { query: string }) {
           </div>
         </section>
 
-        <section>
-          <div class="cv-head"><h2 id="units-label">Units</h2>
-            <span class={`cv-src ${source}`}>{source === 'file' ? 'from the file' : source === 'choice' ? 'your choice' : 'your last choice'}</span></div>
-          <div class="seg" role="radiogroup" aria-labelledby="units-label" style="grid-template-columns: 1fr 1fr">
-            {(['metric', 'imperial'] as const).map((s) => <button key={s} type="button" role="radio" aria-checked={units.system === s} onClick={() => pickSystem(s)}>{s === 'metric' ? 'Metric' : 'Imperial'}</button>)}
-          </div>
-          <div class="cv-chips"><span>Length</span><div class="chips">
-            {sysList.map((u) => <button key={u} type="button" class="chip-btn" aria-pressed={units.unit === u}
-              onClick={() => chooseUnits(normalizeUnits({ unit: u, precision: u === 'ft' && !units.precision.includes('/') ? '1/16' : units.precision }))}>{UNIT_LABELS[u]}</button>)}
-          </div></div>
-          <div class="cv-chips"><span>Precision</span><div class="chips">
-            {precList.map((p) => <button key={p} type="button" class="chip-btn" aria-pressed={units.precision === p} onClick={() => chooseUnits({ ...units, precision: p })}>{p}</button>)}
-          </div></div>
-          {fileUnits && !sameUnits(units, fileUnits) ? (
-            <div class="row cv-note" style="flex-wrap: nowrap; justify-content: space-between">
-              <span>For this file only. Also your new default for files that don't state units, in every tool.</span>
-              <button type="button" class="btn small" onClick={() => chooseUnits(fileUnits)}>Use file's {fileUnits.unit}</button>
-            </div>
-          ) : fileUnits ? (
-            <div class="cv-note">This {m.format} file is in {UNIT_NAMES[fileUnits.unit].toLowerCase()}, so it opened in {fileUnits.unit}. A change here applies to this file and becomes your default for files that don't state units.</div>
-          ) : (
-            <div class="cv-note">{m.fileUnit ? `${m.format} is in metres by its standard; shown in your last choice.` : 'Shown in your last choice. A change here is kept with this file in Recent and becomes your default in every tool.'}</div>
-          )}
-        </section>
+        <UnitsPanel units={units} source={source} fileUnits={fileUnits} format={m.format} metresByStandard={!!m.fileUnit && !fileUnits} onChoose={chooseUnits} />
 
         {size && (
           <section>

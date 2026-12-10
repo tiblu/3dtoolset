@@ -20,7 +20,8 @@ import { summarize, formatDuration } from '../core/gcode/summary.ts';
 import { layerSvg } from '../core/gcode/render.ts';
 import { sampleGcode } from '../core/gcode/sample.ts';
 import { unzipGcode3mf } from '../core/gcode/archive.ts';
-import { loadModel, modelInfo, needsKernel } from '../core/cad/info.ts';
+import { drawingInfo, isDrawing, loadDrawing, loadModel, modelInfo, needsDwgKernel, needsKernel } from '../core/cad/info.ts';
+import type { LibreDwgLike } from '../core/cad/dwg.ts';
 import type { OcctModule } from '../core/cad/brep.ts';
 import { ReadError } from '../core/cad/readers.ts';
 import { MM_PER, normalizeUnits, unitsFor, type LengthUnit, type Precision } from '../core/units.ts';
@@ -101,21 +102,23 @@ Examples:
 const CAD_HELP = `npx 3dtoolset cad-viewer info FILE [options]
 
 Size, surface area and volume of a 3D file: STEP, IGES, BREP, STL, 3MF, OBJ, PLY,
-glTF / GLB. (The 2D drawings open in the app for now.)
+glTF / GLB. For a 2D drawing (DXF, DWG): its units, extents, layers and what it holds.
 
 Options:
   --units U         show numbers in mm, cm, m, in or ft (ft prints feet + inches,
                     JSON numbers are in inches). Default: the file's own units, else mm.
   --precision P     0.1, 0.01, 0.001, or for inches 1/16, 1/32, 1/64
-  --file-units U    what the numbers in a file without units mean (STL, OBJ, PLY).
-                    Default mm. Files that state units (STEP, IGES, 3MF, glTF) ignore it.
+  --file-units U    what the numbers in a file without units mean (STL, OBJ, PLY, and
+                    DXF/DWG without $INSUNITS). Default mm (inches for an imperial
+                    drawing). Files that state units (STEP, IGES, 3MF, glTF) ignore it.
   --json            the result as JSON, numbers in --units and in mm
   -h, --help
 
 Examples:
   npx 3dtoolset cad-viewer info bracket.stl
   npx 3dtoolset cad-viewer info part.step --units in --json
-  npx 3dtoolset cad-viewer info old-part.stl --file-units in --units mm`;
+  npx 3dtoolset cad-viewer info old-part.stl --file-units in --units mm
+  npx 3dtoolset cad-viewer info plate.dwg --json`;
 
 function parse<O extends NonNullable<Parameters<typeof parseArgs>[0]>['options']>(argv: string[], options: O) {
   try {
@@ -335,6 +338,7 @@ async function cadViewer(argv: string[]): Promise<number> {
   const assume = unitArg(values['file-units'], '--file-units') ?? 'mm';
   let data: Uint8Array;
   try { data = new Uint8Array(readFileSync(file)); } catch (e) { throw new CliError(`Can't read ${file}: ${(e as Error).message}`); }
+  if (isDrawing(file)) return cadDrawing(file, data, shown, values['file-units'] ? assume : undefined, values.precision as Precision | undefined, !!values.json);
   let model;
   try { model = loadModel(basename(file), data, assume, needsKernel(file) ? await loadOcct() : undefined); } catch (e) {
     const msg = `${basename(file)}: ${(e as Error).message}`;
@@ -353,6 +357,39 @@ async function cadViewer(argv: string[]): Promise<number> {
   out(`  area     ${info.text.area}`);
   out(`  volume   ${info.text.volume ?? 'not closed, so no volume'}${info.insideOut ? ' (faces point inwards)' : ''}`);
   out(`  ${info.triangles} triangles, ${info.vertices} vertices${info.parts.length > 1 ? `, ${info.parts.length} parts` : ''}`);
+  return EXIT_OK;
+}
+
+async function loadLibreDwg(): Promise<LibreDwgLike> {
+  const require = createRequire(import.meta.url);
+  const { LibreDwg } = await import('@mlightcad/libredwg-web');
+  // the package exports only its entry (dist/…); the wasm sits in ../wasm next to it
+  const dir = dirname(dirname(require.resolve('@mlightcad/libredwg-web')));
+  return LibreDwg.create(join(dir, 'wasm')) as unknown as LibreDwgLike;
+}
+
+async function cadDrawing(file: string, data: Uint8Array, shown: LengthUnit | undefined, assume: LengthUnit | undefined, precision: Precision | undefined, json: boolean): Promise<number> {
+  let l;
+  try { l = loadDrawing(basename(file), data, assume, needsDwgKernel(file) ? await loadLibreDwg() : undefined); } catch (e) {
+    const msg = `${basename(file)}: ${(e as Error).message}`;
+    if (!(e instanceof ReadError)) throw e;
+    if (json) out(JSON.stringify({ tool: 'cad-viewer', ok: false, error: { message: msg } }, null, 2)); else err(msg);
+    return EXIT_INPUT;
+  }
+  const base = unitsFor(shown ?? l.sourceUnit);
+  const units = normalizeUnits({ ...base, precision: precision ?? base.precision });
+  if (precision !== undefined && units.precision !== precision) throw new CliError(`--precision ${precision} doesn't fit ${units.unit}. Metric: 0.1, 0.01, 0.001. Inches: 0.01, 0.001, 1/16, 1/32, 1/64`);
+  const info = drawingInfo(l, units);
+  if (json) { out(JSON.stringify({ tool: 'cad-viewer', ok: true, ...info }, null, 2)); return EXIT_OK; }
+  out(`${info.file} (${info.format}${info.version ? ' ' + info.version : ''}, 2D drawing)`);
+  out(`  units in the file: ${info.units.file ? `${info.units.file.unit} (${info.units.file.source})` : `none, read as ${info.units.assumed}`}`);
+  out(`  extents  ${info.text.size ?? 'empty'} (visible, plotted layers)`);
+  out(`  layers   ${info.layers.map((x) => `${x.name} ${x.shapes}${x.on ? '' : ' (off)'}${x.plotted ? '' : ' (not plotted)'}`).join(', ')}`);
+  out(`  shapes   ${Object.entries(info.shapes).map(([k, n]) => `${n} ${k}`).join(', ')}${info.texts ? `, ${info.texts} texts` : ''}`);
+  const sk = Object.entries(info.skipped);
+  if (sk.length) out(`  not drawn ${sk.map(([k, n]) => `${n} ${k}`).join(', ')}`);
+  if (info.warning) out(`  note: ${info.warning}`);
+  if (info.paperSpaceEntities) out(`  ${info.paperSpaceEntities} entities on paper-space layouts (not drawn)`);
   return EXIT_OK;
 }
 

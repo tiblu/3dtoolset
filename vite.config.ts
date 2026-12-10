@@ -34,10 +34,10 @@ export default defineConfig({
       },
       workbox: {
         // the app shell, the mesh kernel and the Home card previews are cached up front; the
-        // 23 MB STEP export kernel and the 7.6 MB STEP/IGES import kernel are cached the first
-        // time someone needs them
+        // 23 MB STEP export kernel, the 7.6 MB STEP/IGES import kernel and the 7.9 MB DWG
+        // reader are cached the first time someone needs them
         globPatterns: ['**/*.{js,css,html,svg,png,webp,wasm,webmanifest,woff2,txt}'],
-        globIgnores: ['**/replicad_single*.wasm', '**/occt-import-js*.wasm'],
+        globIgnores: ['**/replicad_single*.wasm', '**/occt-import-js*.wasm', '**/libredwg-web*.wasm'],
         maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
         runtimeCaching: [{
           urlPattern: /replicad_single.*\.wasm$/,
@@ -47,6 +47,10 @@ export default defineConfig({
           urlPattern: /occt-import-js.*\.wasm$/,
           handler: 'CacheFirst',
           options: { cacheName: 'cad-import-kernel', expiration: { maxEntries: 2 } },
+        }, {
+          urlPattern: /libredwg-web.*\.wasm$/,
+          handler: 'CacheFirst',
+          options: { cacheName: 'dwg-reader', expiration: { maxEntries: 2 } },
         }],
       },
     }),

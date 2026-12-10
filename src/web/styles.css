@@ -412,6 +412,16 @@ dialog td:first-child { width: 40%; }
 .cv-parts label:hover { background: var(--panel-2); }
 .cv-parts input { accent-color: var(--accent); }
 .cv-parts .name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cv-layers .sw { width: 14px; height: 14px; border-radius: 4px; flex: none; border: 1px solid #3A424D; }
+.cv-extents { font-size: 20px; font-weight: 600; }
+.cv-extents .muted { font-size: 13px; font-weight: 400; }
+.cv-coords { padding: 6px 10px; font-size: 12px; color: var(--muted); align-self: flex-end; white-space: nowrap; }
+.cv-plan .stage3d { cursor: crosshair; }
 .progress .track div.indeterminate { width: 30%; animation: cv-slide 1.2s ease-in-out infinite; }
 @keyframes cv-slide { 0% { transform: translateX(-100%); } 100% { transform: translateX(340%); } }
-@media (prefers-reduced-motion: reduce) { .progress .track div.indeterminate { animation: none; width: 100%; opacity: 0.5; } }
+@media (prefers-reduced-motion: reduce) { .cv-layers .sw { width: 14px; height: 14px; border-radius: 4px; flex: none; border: 1px solid #3A424D; }
+.cv-extents { font-size: 20px; font-weight: 600; }
+.cv-extents .muted { font-size: 13px; font-weight: 400; }
+.cv-coords { padding: 6px 10px; font-size: 12px; color: var(--muted); align-self: flex-end; white-space: nowrap; }
+.cv-plan .stage3d { cursor: crosshair; }
+.progress .track div.indeterminate { animation: none; width: 100%; opacity: 0.5; } }

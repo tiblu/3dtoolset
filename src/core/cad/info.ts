@@ -5,8 +5,11 @@
  */
 import { formatArea, formatLength, formatSize, formatVolume, MM_PER, toUnit, type LengthUnit, type Units } from '../units.ts';
 import { edgeTable, joinParts, meshStats, scaleInPlace, type MeshStats } from './mesh.ts';
-import { formatOf, readMeshFile, ReadError, type PartNode, type ReadResult } from './readers.ts';
+import { extOf, formatOf, readMeshFile, ReadError, type PartNode, type ReadResult } from './readers.ts';
 import { readBrep, type OcctModule } from './brep.ts';
+import { buildDrawing, extents, scaleDrawing, type Drawing2D } from './drawing.ts';
+import { readDxf } from './dxf.ts';
+import { readDwg, type LibreDwgLike } from './dwg.ts';
 
 export interface LoadedModel {
   name: string;
@@ -103,4 +106,80 @@ export function modelInfo(m: LoadedModel, units: Units) {
       diagonal: size ? formatLength(Math.hypot(size[0], size[1], size[2]), units) : null,
     },
   };
+}
+
+// ---------- 2D drawings ----------
+export interface LoadedDrawing {
+  name: string;
+  drawing: Drawing2D;
+  /** what the file's numbers were taken to be in */
+  sourceUnit: LengthUnit;
+  /** mm per drawing unit used */
+  scale: number;
+}
+
+export const isDrawing = (name: string) => { try { return formatOf(name).kind === 'drawing'; } catch { return false; } };
+export const needsDwgKernel = (name: string) => extOf(name) === 'dwg';
+
+/**
+ * Reads a DXF or DWG and scales it to mm. A drawing that states no units ($INSUNITS 0 or
+ * missing) is read in `assumeUnit`, or inches when its $MEASUREMENT says imperial.
+ */
+export function loadDrawing(name: string, data: Uint8Array, assumeUnit?: LengthUnit, dwg?: LibreDwgLike): LoadedDrawing {
+  const f = formatOf(name);
+  if (f.kind !== 'drawing') throw new ReadError(`${f.label} isn't a 2D drawing.`);
+  let raw;
+  if (f.ext === 'dxf') raw = readDxf(data);
+  else if (f.ext === 'dwg') {
+    if (!dwg) throw new ReadError('DWG files need LibreDWG, which isn\'t loaded.');
+    raw = readDwg(dwg, data);
+  } else throw new ReadError(`${f.label} files aren't readable in this version yet.`);
+  const drawing = buildDrawing(raw);
+  const sourceUnit = drawing.fileUnit?.unit ?? assumeUnit ?? (drawing.measurement === 0 ? 'in' : 'mm');
+  const scale = drawing.fileUnit ? drawing.fileUnit.scale : MM_PER[sourceUnit];
+  scaleDrawing(drawing, scale);
+  return { name, drawing, sourceUnit, scale };
+}
+
+/** The JSON the command line prints for a drawing. */
+export function drawingInfo(l: LoadedDrawing, units: Units) {
+  const d = l.drawing;
+  const u: LengthUnit = units.unit === 'ft' ? 'in' : units.unit;
+  const ext = extents(d);
+  const size = ext ? [ext.max[0] - ext.min[0], ext.max[1] - ext.min[1]] : null;
+  const kinds: Record<string, number> = {};
+  for (const s of d.shapes) kinds[s.from] = (kinds[s.from] ?? 0) + 1;
+  return {
+    file: l.name,
+    format: d.format,
+    version: d.version,
+    units: {
+      shown: u,
+      file: d.fileUnit ? { unit: d.fileUnit.unit, source: d.fileUnit.source } : null,
+      assumed: d.fileUnit ? null : l.sourceUnit,
+    },
+    layers: d.layers.filter((x) => x.shapes).map((x) => ({ name: x.name, shapes: x.shapes, on: x.on, plotted: x.plot })),
+    shapes: kinds,
+    texts: d.texts.length,
+    skipped: d.skipped,
+    paperSpaceEntities: d.paperEntities,
+    warning: d.warning ?? null,
+    extents: ext ? { min: { x: r6(toUnit(ext.min[0], u)), y: r6(toUnit(ext.min[1], u)) }, max: { x: r6(toUnit(ext.max[0], u)), y: r6(toUnit(ext.max[1], u)) } } : null,
+    size: size ? { x: r6(toUnit(size[0], u)), y: r6(toUnit(size[1], u)) } : null,
+    mm: { size: size ? { x: r6(size[0]), y: r6(size[1]) } : null },
+    text: { size: size ? `${formatLength(size[0], units)} × ${formatLength(size[1], units)}` : null },
+  };
+}
+
+/** A drawing without units read in another unit: a rescaled copy. */
+export function reassumeDrawing(l: LoadedDrawing, unit: LengthUnit): LoadedDrawing {
+  if (l.drawing.fileUnit || unit === l.sourceUnit) return l;
+  const d = l.drawing;
+  const drawing: Drawing2D = {
+    ...d,
+    shapes: d.shapes.map((s) => { const v = s.v.slice(); return { ...s, v, b: s.b, pts: s.pts === s.v ? v : s.pts.slice(), circle: s.circle && { ...s.circle } }; }),
+    texts: d.texts.map((x) => ({ ...x })),
+  };
+  scaleDrawing(drawing, MM_PER[unit] / l.scale);
+  return { ...l, drawing, sourceUnit: unit, scale: MM_PER[unit] };
 }
