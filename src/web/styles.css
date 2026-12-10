@@ -407,3 +407,11 @@ dialog td:first-child { width: 40%; }
   .cv-hint .chips { display: none; }
   .cv-guesses { grid-template-columns: 1fr; }
 }
+.cv-parts { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; max-height: 240px; overflow-y: auto; }
+.cv-parts label { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 6px; border-radius: 6px; font-size: 13px; }
+.cv-parts label:hover { background: var(--panel-2); }
+.cv-parts input { accent-color: var(--accent); }
+.cv-parts .name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.progress .track div.indeterminate { width: 30%; animation: cv-slide 1.2s ease-in-out infinite; }
+@keyframes cv-slide { 0% { transform: translateX(-100%); } 100% { transform: translateX(340%); } }
+@media (prefers-reduced-motion: reduce) { .progress .track div.indeterminate { animation: none; width: 100%; opacity: 0.5; } }

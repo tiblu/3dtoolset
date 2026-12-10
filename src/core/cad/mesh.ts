@@ -10,6 +10,8 @@ export interface MeshPart {
   positions: Float32Array;
   /** 3 per triangle; empty for a point cloud */
   indices: Uint32Array;
+  /** CAD files: the B-rep face each triangle belongs to (numbered within the part) */
+  faces?: Int32Array;
 }
 
 export interface MeshStats {
@@ -30,7 +32,7 @@ export interface MeshStats {
  * Merges vertices with the same coordinates (bit-identical floats, as CAD exporters write
  * them). Takes 9 floats per triangle (STL) or an indexed mesh, returns an indexed mesh.
  */
-export function weld(positions: Float32Array, indices?: Uint32Array): { positions: Float32Array; indices: Uint32Array } {
+export function weld(positions: Float32Array, indices?: Uint32Array, triData?: Int32Array): { positions: Float32Array; indices: Uint32Array; triData?: Int32Array } {
   const nIn = positions.length / 3;
   const bits = new Uint32Array(positions.buffer, positions.byteOffset, positions.length);
   let cap = 1;
@@ -61,30 +63,40 @@ export function weld(positions: Float32Array, indices?: Uint32Array): { position
   const src = indices ?? null;
   const nIdx = src ? src.length : nIn;
   const idx = new Uint32Array(nIdx);
+  const td = triData ? new Int32Array(nIdx / 3) : undefined;
   let k = 0;
   for (let t = 0; t < nIdx; t += 3) {
     const a = remap[src ? src[t] : t], b = remap[src ? src[t + 1] : t + 1], c = remap[src ? src[t + 2] : t + 2];
     if (a === b || b === c || a === c) continue; // degenerate after welding
+    if (td) td[k / 3] = triData![t / 3];
     idx[k++] = a; idx[k++] = b; idx[k++] = c;
   }
-  return { positions: out.slice(0, n * 3), indices: idx.slice(0, k) };
+  return { positions: out.slice(0, n * 3), indices: idx.slice(0, k), ...(td ? { triData: td.slice(0, k / 3) } : {}) };
 }
 
 /** Joins parts into one mesh (offsets the indices). */
-export function joinParts(parts: MeshPart[]): { positions: Float32Array; indices: Uint32Array; ranges: { name: string; firstTri: number; triCount: number }[] } {
+export function joinParts(parts: MeshPart[]): { positions: Float32Array; indices: Uint32Array; faces: Int32Array | null; ranges: { name: string; firstTri: number; triCount: number }[] } {
   let nv = 0, ni = 0;
   for (const p of parts) { nv += p.positions.length; ni += p.indices.length; }
   const positions = new Float32Array(nv), indices = new Uint32Array(ni);
+  // B-rep face ids, numbered across all parts (-1 where a part has none)
+  const faces = parts.some((p) => p.faces) ? new Int32Array(ni / 3).fill(-1) : null;
+  let faceBase = 0;
   const ranges: { name: string; firstTri: number; triCount: number }[] = [];
   let vo = 0, io = 0;
   for (const p of parts) {
     positions.set(p.positions, vo);
     const base = vo / 3;
     for (let i = 0; i < p.indices.length; i++) indices[io + i] = p.indices[i] + base;
+    if (faces && p.faces) {
+      let mx = -1;
+      for (let i = 0; i < p.faces.length; i++) { faces[io / 3 + i] = p.faces[i] + faceBase; if (p.faces[i] > mx) mx = p.faces[i]; }
+      faceBase += mx + 1;
+    }
     ranges.push({ name: p.name, firstTri: io / 3, triCount: p.indices.length / 3 });
     vo += p.positions.length; io += p.indices.length;
   }
-  return { positions, indices, ranges };
+  return { positions, indices, faces, ranges };
 }
 
 /** Edge table: for each undirected edge, its two triangles (-1 if open, -2 if more than two). */
@@ -123,13 +135,17 @@ export function triNormal(P: Float32Array, I: Uint32Array, t: number, out: numbe
   return out;
 }
 
-/** Sharp edges (faces meet at more than `angleDeg`) and open edges, as vertex pairs. */
-export function featureEdges(P: Float32Array, I: Uint32Array, et: EdgeTable, angleDeg = 20): Uint32Array {
+/**
+ * Edges to draw and snap to, as vertex pairs: open edges, and where faces meet at more than
+ * `angleDeg`. CAD files give their B-rep faces: then exactly the edges between two faces.
+ */
+export function featureEdges(P: Float32Array, I: Uint32Array, et: EdgeTable, angleDeg = 20, faces?: Int32Array | null): Uint32Array {
   const cos = Math.cos((angleDeg * Math.PI) / 180);
   const out: number[] = [];
   const n1 = [0, 0, 0], n2 = [0, 0, 0];
   for (let e = 0; e < et.count; e++) {
     if (et.t2[e] < 0) { out.push(et.a[e], et.b[e]); continue; }
+    if (faces) { if (faces[et.t1[e]] !== faces[et.t2[e]]) out.push(et.a[e], et.b[e]); continue; }
     triNormal(P, I, et.t1[e], n1); triNormal(P, I, et.t2[e], n2);
     if (n1[0] * n2[0] + n1[1] * n2[1] + n1[2] * n2[2] < cos) out.push(et.a[e], et.b[e]);
   }

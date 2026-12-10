@@ -85,5 +85,6 @@ this licence.
 ## Licences of bundled components
 
 three.js, three-mesh-bvh, Preact, fflate, manifold-3d and replicad are MIT/Apache-2.0. The STEP export uses
-`replicad-opencascadejs` (OpenCascade), which is LGPL-2.1; it is loaded unmodified as a
-separate WebAssembly file.
+`replicad-opencascadejs` (OpenCascade), which is LGPL-2.1; the CAD Viewer reads STEP and IGES
+with `occt-import-js` (OpenCascade), also LGPL-2.1. Both are loaded unmodified as separate
+WebAssembly files.

@@ -20,7 +20,8 @@ import { summarize, formatDuration } from '../core/gcode/summary.ts';
 import { layerSvg } from '../core/gcode/render.ts';
 import { sampleGcode } from '../core/gcode/sample.ts';
 import { unzipGcode3mf } from '../core/gcode/archive.ts';
-import { loadModel, modelInfo } from '../core/cad/info.ts';
+import { loadModel, modelInfo, needsKernel } from '../core/cad/info.ts';
+import type { OcctModule } from '../core/cad/brep.ts';
 import { ReadError } from '../core/cad/readers.ts';
 import { MM_PER, normalizeUnits, unitsFor, type LengthUnit, type Precision } from '../core/units.ts';
 
@@ -99,21 +100,21 @@ Examples:
 
 const CAD_HELP = `npx 3dtoolset cad-viewer info FILE [options]
 
-Size, surface area and volume of a 3D file: STL, 3MF, OBJ, PLY, glTF / GLB.
-(STEP, IGES and the 2D drawings open in the app for now.)
+Size, surface area and volume of a 3D file: STEP, IGES, BREP, STL, 3MF, OBJ, PLY,
+glTF / GLB. (The 2D drawings open in the app for now.)
 
 Options:
   --units U         show numbers in mm, cm, m, in or ft (ft prints feet + inches,
                     JSON numbers are in inches). Default: the file's own units, else mm.
   --precision P     0.1, 0.01, 0.001, or for inches 1/16, 1/32, 1/64
   --file-units U    what the numbers in a file without units mean (STL, OBJ, PLY).
-                    Default mm. Files that state units (3MF, glTF) ignore it.
+                    Default mm. Files that state units (STEP, IGES, 3MF, glTF) ignore it.
   --json            the result as JSON, numbers in --units and in mm
   -h, --help
 
 Examples:
   npx 3dtoolset cad-viewer info bracket.stl
-  npx 3dtoolset cad-viewer info part.3mf --units in --json
+  npx 3dtoolset cad-viewer info part.step --units in --json
   npx 3dtoolset cad-viewer info old-part.stl --file-units in --units mm`;
 
 function parse<O extends NonNullable<Parameters<typeof parseArgs>[0]>['options']>(argv: string[], options: O) {
@@ -129,6 +130,13 @@ async function loadManifold() {
   const wasm = await Module();
   wasm.setup();
   return wasm;
+}
+
+/** occt-import-js (OpenCascade import, WASM) for STEP and IGES; its log stays off stdout. */
+async function loadOcct(): Promise<OcctModule> {
+  const require = createRequire(import.meta.url);
+  const factory = require('occt-import-js') as (o: object) => Promise<OcctModule>;
+  return factory({ print: () => {}, printErr: () => {} });
 }
 
 async function loadStep() {
@@ -328,7 +336,7 @@ async function cadViewer(argv: string[]): Promise<number> {
   let data: Uint8Array;
   try { data = new Uint8Array(readFileSync(file)); } catch (e) { throw new CliError(`Can't read ${file}: ${(e as Error).message}`); }
   let model;
-  try { model = loadModel(basename(file), data, assume); } catch (e) {
+  try { model = loadModel(basename(file), data, assume, needsKernel(file) ? await loadOcct() : undefined); } catch (e) {
     const msg = `${basename(file)}: ${(e as Error).message}`;
     if (!(e instanceof ReadError) && !(e instanceof SyntaxError)) throw e;
     if (values.json) out(JSON.stringify({ tool: 'cad-viewer', ok: false, error: { message: msg } }, null, 2)); else err(msg);

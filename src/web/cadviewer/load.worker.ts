@@ -1,14 +1,54 @@
 /// <reference lib="webworker" />
 /**
- * Reads a model file off the main thread: parse, weld, scale to mm, then find the sharp
- * edges, round edges and face neighbours that measuring snaps to.
+ * Reads a model file off the main thread: parse, weld, scale to mm, then find the edges,
+ * round edges and face neighbours that measuring snaps to. STEP and IGES first load the
+ * OpenCascade import kernel (occt-import-js, 7.6 MB, once; the service worker keeps it).
  */
-import { loadModel } from '../../core/cad/info.ts';
+import { loadModel, needsKernel } from '../../core/cad/info.ts';
 import { measureData } from '../../core/cad/measure.ts';
 import { ReadError } from '../../core/cad/readers.ts';
+import type { OcctModule } from '../../core/cad/brep.ts';
 import type { LengthUnit } from '../../core/units.ts';
 
 const post = (m: unknown, t: Transferable[] = []) => (self as unknown as Worker).postMessage(m, t);
+
+async function fetchWithProgress(url: string, total: number, step: string): Promise<ArrayBuffer> {
+  const res = await fetch(url);
+  if (!res.ok || !res.body) throw new ReadError(`Couldn't load the CAD kernel (${res.status}). Check the connection and try again.`);
+  total = Number(res.headers.get('content-length')) || total;
+  const reader = res.body.getReader();
+  const parts: Uint8Array[] = [];
+  let got = 0, last = -1;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    parts.push(value); got += value.length;
+    const pct = Math.min(99, Math.floor((got / total) * 100));
+    if (pct !== last) { last = pct; post({ type: 'progress', step, pct, got, total }); }
+  }
+  const all = new Uint8Array(got);
+  let o = 0; for (const p of parts) { all.set(p, o); o += p.length; }
+  return all.buffer;
+}
+
+let kernel: Promise<OcctModule> | null = null;
+function loadKernel(): Promise<OcctModule> {
+  kernel ??= (async () => {
+    const [{ default: factory }, { default: wasmUrl }] = await Promise.all([
+      import('occt-import-js'), import('occt-import-js/dist/occt-import-js.wasm?url'),
+    ]);
+    const bytes = await fetchWithProgress(wasmUrl, 7_604_031, 'Loading the CAD kernel');
+    return (factory as unknown as (o: object) => Promise<OcctModule>)({
+      instantiateWasm: (imports: WebAssembly.Imports, done: (i: WebAssembly.Instance) => void) => {
+        WebAssembly.instantiate(bytes, imports).then((r) => done(r.instance));
+        return {};
+      },
+      print: () => {}, printErr: () => {},
+    });
+  })();
+  kernel.catch(() => { kernel = null; });
+  return kernel;
+}
 
 self.onmessage = async (e: MessageEvent<{ file?: File; sample?: boolean; assume: LengthUnit }>) => {
   try {
@@ -28,12 +68,14 @@ self.onmessage = async (e: MessageEvent<{ file?: File; sample?: boolean; assume:
       post({ type: 'progress', step: 'Reading the file' });
       bytes = new Uint8Array(await f.arrayBuffer());
     }
-    post({ type: 'progress', step: 'Reading the triangles' });
-    const model = loadModel(name, bytes, e.data.assume);
+    const occt = needsKernel(name) ? await loadKernel() : undefined;
+    post({ type: 'progress', step: occt ? 'Turning the solids into triangles' : 'Reading the triangles' });
+    const model = loadModel(name, bytes, e.data.assume, occt);
     post({ type: 'progress', step: 'Finding edges and holes' });
-    const md = model.indices.length ? measureData(model.positions, model.indices) : { edges: new Uint32Array(0), circles: new Float64Array(0), neighbours: new Int32Array(0) };
-    post({ type: 'done', model, md, bytes: e.data.sample ? bytes : null },
-      [model.positions.buffer, model.indices.buffer, md.edges.buffer, md.circles.buffer, md.neighbours.buffer]);
+    const md = model.indices.length ? measureData(model.positions, model.indices, model.faces) : { edges: new Uint32Array(0), circles: new Float64Array(0), neighbours: new Int32Array(0) };
+    const transfer: Transferable[] = [model.positions.buffer, model.indices.buffer, md.edges.buffer, md.circles.buffer, md.neighbours.buffer];
+    if (model.faces) transfer.push(model.faces.buffer);
+    post({ type: 'done', model, md, bytes: e.data.sample ? bytes : null }, transfer);
   } catch (err) {
     post({ type: 'error', error: String((err as Error)?.message ?? err), known: err instanceof ReadError || err instanceof SyntaxError });
   }

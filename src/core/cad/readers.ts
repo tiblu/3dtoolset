@@ -16,7 +16,12 @@ export interface ReadResult {
   notes: string[];
   /** the file's axes were turned so Z is up (glTF is Y-up) */
   turnedZUp?: boolean;
+  /** CAD files: the assembly as the file names it */
+  tree?: PartNode;
 }
+
+/** A node of an assembly; `parts` are indices into ReadResult.parts. */
+export interface PartNode { name: string; parts: number[]; children: PartNode[] }
 
 export class ReadError extends Error {}
 
@@ -401,6 +406,7 @@ export const CAD_FORMATS: Record<string, { kind: CadKind; label: string }> = {
   stl: { kind: 'mesh', label: 'STL' }, '3mf': { kind: 'mesh', label: '3MF' }, obj: { kind: 'mesh', label: 'OBJ' },
   ply: { kind: 'mesh', label: 'PLY' }, glb: { kind: 'mesh', label: 'glTF binary' }, gltf: { kind: 'mesh', label: 'glTF' },
   step: { kind: 'solid', label: 'STEP' }, stp: { kind: 'solid', label: 'STEP' }, igs: { kind: 'solid', label: 'IGES' }, iges: { kind: 'solid', label: 'IGES' },
+  brep: { kind: 'solid', label: 'OpenCascade BREP' },
   dxf: { kind: 'drawing', label: 'DXF' }, dwg: { kind: 'drawing', label: 'DWG' }, svg: { kind: 'drawing', label: 'SVG' }, pdf: { kind: 'drawing', label: 'PDF' },
   gcode: { kind: 'gcode', label: 'G-code' }, gco: { kind: 'gcode', label: 'G-code' }, g: { kind: 'gcode', label: 'G-code' },
   sldprt: { kind: 'sldprt', label: 'SolidWorks part' }, dwf: { kind: 'dwf', label: 'DWF' }, dwfx: { kind: 'dwf', label: 'DWFx' },
@@ -413,15 +419,21 @@ export function extOf(name: string): string {
   return i < 0 ? '' : n.slice(i + 1);
 }
 
-/** Reads a mesh file by its name. Throws ReadError for formats that aren't meshes (yet). */
-export function readMeshFile(name: string, data: Uint8Array): ReadResult & { format: string } {
+/** The format of a file name, or a ReadError saying why it can't be opened. */
+export function formatOf(name: string): { ext: string; kind: CadKind; label: string } {
   const ext = extOf(name);
   const fmt = CAD_FORMATS[ext];
   if (ext === 'gcode.3mf') throw new ReadError('This 3MF holds sliced G-code, not a model. Open it in the G-code viewer.');
   if (!fmt) throw new ReadError(`.${ext || '?'} files can't be opened here. The CAD Viewer reads ${Object.keys(CAD_FORMATS).filter((k) => CAD_FORMATS[k].kind !== 'dwf').map((k) => '.' + k).join(' ')}.`);
   if (fmt.kind === 'dwf') throw new ReadError('DWF and DWFx files aren\'t supported yet. Save the drawing as DWG, DXF or PDF instead.');
+  return { ext, ...fmt };
+}
+
+/** Reads a mesh file by its name. Throws ReadError for formats that aren't meshes (yet). */
+export function readMeshFile(name: string, data: Uint8Array): ReadResult & { format: string } {
+  const { ext, ...fmt } = formatOf(name);
   const r = ext === 'stl' ? readStlFile(data) : ext === 'obj' ? readObj(data) : ext === 'ply' ? readPly(data)
     : ext === '3mf' ? read3mf(data) : ext === 'glb' ? readGltf(data, true) : ext === 'gltf' ? readGltf(data, false) : null;
-  if (!r) throw new ReadError(`${fmt.label} files aren't readable in this version yet: 3D meshes (STL, 3MF, OBJ, PLY, glTF) come first.`);
+  if (!r) throw new ReadError(`${fmt.label} files aren't readable in this version yet.`);
   return { ...r, format: fmt.label };
 }

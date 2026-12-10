@@ -10,7 +10,7 @@ export default defineConfig({
     target: 'node20',
     minify: false,
     rollupOptions: {
-      external: ['manifold-3d', 'replicad', 'replicad-opencascadejs', 'fflate', /^node:/],
+      external: ['manifold-3d', 'replicad', 'replicad-opencascadejs', 'occt-import-js', 'fflate', /^node:/],
       output: { entryFileNames: '3dtoolset.mjs', banner: '#!/usr/bin/env node' },
     },
   },

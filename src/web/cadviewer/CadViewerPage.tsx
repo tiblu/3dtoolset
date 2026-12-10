@@ -1,7 +1,8 @@
 /**
  * CAD Viewer: open a 3D file, turn it around and measure it. Layout and behaviour follow the
  * "Tool 4 · CAD Viewer" boards on the design canvas (Viewer3D, ViewerEmpty, ViewerStates).
- * This version reads meshes (STL, 3MF, OBJ, PLY, glTF); STEP, IGES and drawings come next.
+ * Reads STEP, IGES and BREP (through OpenCascade) and meshes (STL, 3MF, OBJ, PLY, glTF);
+ * 2D drawings come next.
  */
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { LoadedModel } from '../../core/cad/info.ts';
@@ -92,7 +93,7 @@ function describe(m: Meas, u: Units, selected: boolean): { kind: string; value: 
         drawing: { ...base, lines: [m.a, m.b, m.b, m.c], dots: [m.a, m.b, m.c], label: `${m.id} ${deg(a)}`, at: m.b } };
     }
     case 'area':
-      return { kind: 'Area', value: formatArea(m.area, u), detail: m.faces === 1 ? 'one flat face' : `${m.faces} flat faces`,
+      return { kind: 'Area', value: formatArea(m.area, u), detail: m.faces === 1 ? 'one face' : `${m.faces} faces`,
         drawing: { ...base, tris: m.tris, label: `${m.id} ${formatArea(m.area, u)}`, at: m.at } };
   }
 }
@@ -103,6 +104,8 @@ function suggestUnit(rawMax: number): LengthUnit { return rawMax > 0 && rawMax <
 export function CadViewerPage({ query }: { query: string }) {
   const [phase, setPhase] = useState<'empty' | 'loading' | 'error' | 'loaded'>('empty');
   const [step, setStep] = useState('');
+  const [pct, setPct] = useState<{ got: number; total: number } | null>(null);
+  const [hidden, setHidden] = useState<Set<number>>(new Set());
   const [error, setError] = useState<{ name: string; message: string } | null>(null);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [units, setUnits] = useState<Units>(lastUnits);
@@ -136,12 +139,12 @@ export function CadViewerPage({ query }: { query: string }) {
     const ext = src.file ? extOf(src.file.name) : '3mf';
     const assume = opts.current.assume ?? pref<LengthUnit | null>(`cad.assume.${ext}`, null) ?? 'mm';
     setPhase('loading'); setStep('Reading the file'); setError(null);
-    setMeas([]); setSelected(null); pending.current = []; setPendingN(0); counter.current = 0;
+    setMeas([]); setSelected(null); pending.current = []; setPendingN(0); counter.current = 0; setHidden(new Set()); setPct(null);
     const w = new Worker(new URL('./load.worker.ts', import.meta.url), { type: 'module' });
     worker.current = w;
     w.onmessage = (e: MessageEvent) => {
       const m = e.data;
-      if (m.type === 'progress') setStep(m.step);
+      if (m.type === 'progress') { setStep(m.step); setPct(m.total ? { got: m.got, total: m.total } : null); }
       else if (m.type === 'error') {
         w.terminate(); worker.current = null;
         setError({ name, message: m.known ? m.error : `Something went wrong reading it: ${m.error}` });
@@ -149,7 +152,7 @@ export function CadViewerPage({ query }: { query: string }) {
       } else if (m.type === 'done') {
         w.terminate(); worker.current = null;
         let model = m.model as LoadedModel;
-        const mesh: MeshData = { positions: model.positions, indices: model.indices, edges: m.md.edges, circles: unpackCircles(m.md.circles), neighbours: m.md.neighbours };
+        const mesh: MeshData = { positions: model.positions, indices: model.indices, edges: m.md.edges, circles: unpackCircles(m.md.circles), neighbours: m.md.neighbours, faces: model.faces };
         // units shown: a link from Recent, else the file's own (not glTF: metres there are a convention), else the last choice
         const fu = model.fileUnit;
         let u: Units, s: typeof source;
@@ -182,6 +185,8 @@ export function CadViewerPage({ query }: { query: string }) {
     };
     w.postMessage({ ...src, assume });
   };
+
+  const cancelLoad = () => { worker.current?.terminate(); worker.current = null; setPhase(loaded ? 'loaded' : 'empty'); };
 
   const recentHref = (u: Units | null, assume: LengthUnit | null) => {
     const q = new URLSearchParams();
@@ -235,6 +240,13 @@ export function CadViewerPage({ query }: { query: string }) {
     scene.current.setSizeBox(sizeBox, [formatLength(size[0], units), formatLength(size[1], units), formatLength(size[2], units)]);
   }, [sizeBox, units, size, phase]);
   useEffect(() => { scene.current?.setEdges(edges); }, [edges, phase, loaded]);
+  useEffect(() => {
+    if (!scene.current || !loaded) return;
+    if (!hidden.size) { scene.current.setVisibleTris(null); return; }
+    const mask = new Uint8Array(loaded.model.indices.length / 3).fill(1);
+    for (const i of hidden) { const r = loaded.model.parts[i]; mask.fill(0, r.firstTri, r.firstTri + r.triCount); }
+    scene.current.setVisibleTris(mask);
+  }, [hidden, loaded, phase]);
 
   const described = useMemo(() => meas.map((m) => ({ m, ...describe(m, units, m.id === selected) })), [meas, units, selected]);
   useEffect(() => { scene.current?.setDrawings(described.map((d) => d.drawing)); }, [described, phase]);
@@ -243,6 +255,7 @@ export function CadViewerPage({ query }: { query: string }) {
   const toolRef = useRef(tool); toolRef.current = tool;
   const unitsRef = useRef(units); unitsRef.current = units;
   const measRef = useRef(meas); measRef.current = meas;
+  const loadedRef = useRef(loaded); loadedRef.current = loaded;
   const nextId = () => `M${++counter.current}`;
   const push = (m: Meas) => { setMeas((l) => [...l, m]); setSelected(null); };
 
@@ -259,7 +272,7 @@ export function CadViewerPage({ query }: { query: string }) {
     }
     if (t === 'diameter' && s.circle) return `Round edge · Ø ${formatLength(s.circle.radius * 2, u)}`;
     if (t === 'diameter' && s.kind === 'centre' && s.circle) return `Circle centre · Ø ${formatLength(s.circle.radius * 2, u)}`;
-    if (t === 'area' && s.tri >= 0) return 'Flat face · click to measure';
+    if (t === 'area' && s.tri >= 0) return loadedRef.current?.mesh.faces ? 'Face · click to measure its area' : 'Flat face · click to measure';
     if (t === 'select') return '';
     return SNAP_NAMES[s.kind];
   };
@@ -267,7 +280,9 @@ export function CadViewerPage({ query }: { query: string }) {
   const onHover = (s: Snap | null) => {
     const sc = scene.current!;
     const t = toolRef.current;
-    sc.setHover(s, pending.current.map((p) => p.point), t === 'diameter' && s?.circle ? s.circle : null, t === 'select' ? '' : hoverTip(s));
+    const cyl = t === 'diameter' && s && !s.circle && !pending.current.length ? cylinderAt(s) : null;
+    sc.setHover(s, pending.current.map((p) => p.point), t === 'diameter' ? (s?.circle ?? cyl) : null,
+      t === 'select' ? '' : cyl ? `Cylindrical face · Ø ${formatLength(cyl.radius * 2, unitsRef.current)}` : hoverTip(s));
     // flat face under the cursor, for Area and for Angle's faces
     const wantFace = (t === 'area' || (t === 'angle' && (!pending.current.length || pending.current[0].kind === 'face'))) && s && s.kind === 'face';
     const lh = lastHover.current;
@@ -277,6 +292,10 @@ export function CadViewerPage({ query }: { query: string }) {
     lastHover.current = { tri: s!.tri, region: new Set(r.tris), tris: r.tris };
     sc.highlightFace(r.tris);
   };
+
+  /** CAD files know which faces are flat; mesh faces picked here always are. */
+  const isFlat = (s: Snap) => s.tri < 0 || !loadedRef.current?.mesh.faces || scene.current!.flatFace(s.tri).planar;
+  const cylinderAt = (s: Snap) => (s.kind === 'face' && s.tri >= 0 && loadedRef.current?.mesh.faces ? scene.current!.cylinder(scene.current!.flatFace(s.tri), s.point) : null);
 
   const onClick = (s: Snap | null, shift: boolean) => {
     const t = toolRef.current;
@@ -288,7 +307,7 @@ export function CadViewerPage({ query }: { query: string }) {
     if (t === 'distance') {
       if (!p.length) return keep(s);
       const a = p[0];
-      if (a.kind === 'face' && s.kind === 'face' && a.normal && s.normal && faceGap(a.point, a.normal, s.point, s.normal) !== null) {
+      if (a.kind === 'face' && s.kind === 'face' && a.normal && s.normal && isFlat(a) && isFlat(s) && faceGap(a.point, a.normal, s.point, s.normal) !== null) {
         push({ id: nextId(), kind: 'gap', a: a.point, b: s.point, n: a.normal });
       } else {
         const nm = (k: Snap['kind']) => ({ vertex: 'corner', centre: 'centre', midpoint: 'edge middle', edge: 'edge', face: 'face', point: 'point', free: 'free' })[k];
@@ -298,6 +317,8 @@ export function CadViewerPage({ query }: { query: string }) {
     }
     if (t === 'diameter') {
       if (!p.length && s.circle) { push({ id: nextId(), kind: 'diameter', c: s.circle, how: s.kind === 'centre' ? 'round edge, from its centre' : 'round edge' }); return done(); }
+      const cyl = !p.length ? cylinderAt(s) : null;
+      if (cyl) { push({ id: nextId(), kind: 'diameter', c: cyl, how: 'cylindrical face' }); return done(); }
       if (p.length < 2) return keep(s);
       const c = circleFrom3(p[0].point, p[1].point, s.point);
       if (!c) { alertToast('Those three points are in a line. Pick points spread around the curve.'); return done(); }
@@ -305,9 +326,10 @@ export function CadViewerPage({ query }: { query: string }) {
       return done();
     }
     if (t === 'angle') {
+      if (!p.length && s.kind === 'face' && !isFlat(s)) { alertToast('That face is curved. Click a flat face, or three points with the corner in the middle.'); return; }
       if (!p.length) return keep(s);
       if (p[0].kind === 'face' && p.length === 1) {
-        if (s.kind !== 'face' || !s.normal) { alertToast('Click a second flat face, or Esc and start with three points.'); return; }
+        if (s.kind !== 'face' || !s.normal || !isFlat(s)) { alertToast('Click a second flat face, or Esc and start with three points.'); return; }
         push({ id: nextId(), kind: 'angle', n1: p[0].normal!, n2: s.normal, a: p[0].point, b: s.point });
         return done();
       }
@@ -449,9 +471,13 @@ export function CadViewerPage({ query }: { query: string }) {
         <div class="drop">
           {phase === 'loading' ? (
             <div class="progress" role="status">
-              <div class="row" style="justify-content: space-between"><b>{step}</b></div>
-              <div class="track"><div style="width: 60%" /></div>
-              <div class="hint">Read in this browser; the file isn't uploaded.</div>
+              <div class="row" style="justify-content: space-between"><b>{step}</b>
+                {pct && <span class="mono small muted">{(pct.got / 1e6).toFixed(1)} / {(pct.total / 1e6).toFixed(1)} MB</span>}</div>
+              <div class="track"><div class={pct ? '' : 'indeterminate'} style={pct ? `width: ${Math.round((pct.got / pct.total) * 100)}%` : ''} /></div>
+              <div class="hint">{pct
+                ? 'Once only: the OpenCascade kernel that reads STEP and IGES. Next time it opens offline.'
+                : 'Read in this browser; the file isn\'t uploaded.'}</div>
+              <div class="row" style="justify-content: flex-end"><button type="button" class="btn small" onClick={cancelLoad}>Cancel</button></div>
             </div>
           ) : (
             <div class={`dropzone${over ? ' over' : ''}`}>
@@ -470,9 +496,9 @@ export function CadViewerPage({ query }: { query: string }) {
               </div>
               <div class="cv-formats">
                 <div><b>Opens now</b><span class="mono">{accepts.join('  ')}</span></div>
-                <div><b>Coming next</b><span class="mono">.step .stp .igs .iges · .dxf .dwg .svg .pdf · .sldprt · .gcode</span></div>
+                <div><b>Coming next</b><span class="mono">.dxf .dwg .svg .pdf · .sldprt · .gcode</span></div>
               </div>
-              <p class="hint" style="margin: 0">STL, OBJ and PLY don't store units: you confirm them once. 3MF and glTF do. DWF and DWFx aren't supported.</p>
+              <p class="hint" style="margin: 0">STEP and IGES load a 7.6 MB CAD kernel the first time. STL, OBJ and PLY don't store units: you confirm them once. DWF and DWFx aren't supported.</p>
             </div>
           )}
         </div>
@@ -503,7 +529,7 @@ export function CadViewerPage({ query }: { query: string }) {
         <section>
           <div class="row" style="flex-wrap: nowrap">
             <div class="mono cv-name">{m.name}</div>
-            <span class="cv-badge">{st.triangles ? 'Mesh' : 'Point cloud'}</span>
+            <span class="cv-badge">{m.faces ? (st.closed ? 'CAD solid' : 'CAD surfaces') : st.triangles ? 'Mesh' : 'Point cloud'}</span>
           </div>
           <div class="hint">{fileLine}</div>
           <div class="row">
@@ -550,6 +576,25 @@ export function CadViewerPage({ query }: { query: string }) {
               <dt>Triangles</dt><dd>{st.triangles.toLocaleString('en-GB')}</dd>
             </dl>
             {st.flipped && <div class="hint" style="color: var(--amber)">The faces point inwards (inside out). Sizes are right; some slicers will complain.</div>}
+          </section>
+        )}
+
+        {m.parts.length > 1 && (
+          <section>
+            <div class="cv-head"><h2>Parts · {m.parts.length}</h2>
+              {hidden.size > 0 && <button type="button" class="btn small ghost" onClick={() => setHidden(new Set())}>Show all</button>}</div>
+            <ul class="cv-parts">
+              {m.parts.map((pt, i) => (
+                <li key={i}>
+                  <label>
+                    <input type="checkbox" checked={!hidden.has(i)} onChange={() => setHidden((h) => { const n = new Set(h); if (n.has(i)) n.delete(i); else n.add(i); return n; })} />
+                    <span class="name">{pt.name}</span>
+                    <span class="mono small muted">{pt.triCount.toLocaleString('en-GB')}</span>
+                  </label>
+                </li>
+              ))}
+            </ul>
+            <div class="hint">Size, area and volume are for the whole file. Hidden parts can't be measured.</div>
           </section>
         )}
 

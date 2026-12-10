@@ -100,7 +100,7 @@ function ToolCard({ tool }: { tool: ToolInfo }) {
   const shot = (PREVIEWS as Record<string, { label: string; alt: string }>)[tool.slug];
   const fileInput = useRef<HTMLInputElement>(null);
   const tags = tool.slug === 'square-tube-end-cap' ? ['Parametric', 'STL · 3MF · STEP']
-    : tool.slug === 'cad-viewer' ? ['STL · 3MF · OBJ · PLY · glTF', 'mm · inches'] : tool.accepts ?? [];
+    : tool.slug === 'cad-viewer' ? ['STEP · IGES', 'STL · 3MF · OBJ · PLY · glTF', 'mm · inches'] : tool.accepts ?? [];
   return (
     <article class="card">
       <a class="shot" href={href} tabIndex={-1} aria-hidden="true">

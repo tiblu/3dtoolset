@@ -14,7 +14,7 @@ const len = (a: V3) => Math.hypot(a[0], a[1], a[2]);
 const norm = (a: V3): V3 => { const l = len(a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
 const vtx = (P: Float32Array, i: number): V3 => [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]];
 
-export interface Circle { center: V3; normal: V3; radius: number }
+export interface Circle { center: V3; normal: V3; radius: number; /** a vertex on the ring, when found on a mesh */ v?: number }
 
 /** Circle through three points; null when they are (nearly) in a line. */
 export function circleFrom3(a: V3, b: V3, c: V3): Circle | null {
@@ -69,7 +69,7 @@ export function findCircles(P: Float32Array, edges: Uint32Array): Circle[] {
       const d = sub(vtx(P, i), c.center);
       if (Math.abs(len(d) - c.radius) > tol || Math.abs(dot(d, c.normal)) > tol) { fits = false; break; }
     }
-    if (fits) out.push(c);
+    if (fits) out.push({ ...c, v: loop[0] });
   }
   return out;
 }
@@ -91,23 +91,28 @@ export function triNeighbours(I: Uint32Array, et: EdgeTable): Int32Array {
 /** Everything the viewer needs for snapping, worked out once per file (in the worker). */
 export interface MeasureData { edges: Uint32Array; circles: Float64Array; neighbours: Int32Array }
 
-export function measureData(P: Float32Array, I: Uint32Array): MeasureData {
+export function measureData(P: Float32Array, I: Uint32Array, faces?: Int32Array | null): MeasureData {
   const et = edgeTable(I);
-  const edges = featureEdges(P, I, et, 20);
+  const edges = featureEdges(P, I, et, 20, faces);
   const circles = findCircles(P, edges);
-  const flat = new Float64Array(circles.length * 7);
-  circles.forEach((c, i) => flat.set([...c.center, ...c.normal, c.radius], i * 7));
+  const flat = new Float64Array(circles.length * 8);
+  circles.forEach((c, i) => flat.set([...c.center, ...c.normal, c.radius, c.v ?? -1], i * 8));
   return { edges, circles: flat, neighbours: triNeighbours(I, et) };
 }
 
 export function unpackCircles(f: Float64Array): Circle[] {
   const out: Circle[] = [];
-  for (let i = 0; i < f.length; i += 7) out.push({ center: [f[i], f[i + 1], f[i + 2]], normal: [f[i + 3], f[i + 4], f[i + 5]], radius: f[i + 6] });
+  for (let i = 0; i < f.length; i += 8) out.push({ center: [f[i], f[i + 1], f[i + 2]], normal: [f[i + 3], f[i + 4], f[i + 5]], radius: f[i + 6], ...(f[i + 7] >= 0 ? { v: f[i + 7] } : {}) });
   return out;
 }
 
-/** The flat face a triangle belongs to: connected triangles in the same plane. */
-export function flatRegion(P: Float32Array, I: Uint32Array, nb: Int32Array, t0: number, angleDeg = 1): { tris: number[]; area: number; normal: V3; point: V3 } {
+export interface FaceRegion { tris: number[]; area: number; normal: V3; point: V3; planar: boolean }
+
+/**
+ * The face a triangle belongs to. Meshes: connected triangles in the same plane. CAD files
+ * (`faces` given): the whole B-rep face, flat or curved; `planar` says which.
+ */
+export function flatRegion(P: Float32Array, I: Uint32Array, nb: Int32Array, t0: number, angleDeg = 1, faces?: Int32Array | null): FaceRegion {
   const n0 = triNormal(P, I, t0) as V3;
   const cos = Math.cos((angleDeg * Math.PI) / 180);
   const p0 = vtx(P, I[t0 * 3]);
@@ -117,6 +122,8 @@ export function flatRegion(P: Float32Array, I: Uint32Array, nb: Int32Array, t0: 
   let area = 0;
   const n = [0, 0, 0];
   const planeTol = 1e-4 + 1e-6 * len(p0);
+  let planar = true;
+  const f0 = faces ? faces[t0] : -1;
   while (stack.length) {
     const t = stack.pop()!;
     tris.push(t);
@@ -127,12 +134,38 @@ export function flatRegion(P: Float32Array, I: Uint32Array, nb: Int32Array, t0: 
       if (u < 0 || seen.has(u)) continue;
       seen.add(u);
       triNormal(P, I, u, n);
+      if (faces) {
+        if (faces[u] !== f0) continue;
+        if (n[0] * n0[0] + n[1] * n0[1] + n[2] * n0[2] < cos) planar = false;
+        stack.push(u);
+        continue;
+      }
       if (n[0] * n0[0] + n[1] * n0[1] + n[2] * n0[2] < cos) continue;
       if (Math.abs(dot(sub(vtx(P, I[u * 3]), p0), n0)) > Math.max(planeTol, 1e-3)) continue;
       stack.push(u);
     }
   }
-  return { tris, area, normal: n0, point: p0 };
+  return { tris, area, normal: n0, point: p0, planar };
+}
+
+/** A round edge whose cylinder a curved face lies on (a hole wall or a boss), if any. */
+export function cylinderOf(P: Float32Array, I: Uint32Array, tris: number[], circles: Circle[], near?: V3): Circle | null {
+  const pts: V3[] = [];
+  const step = Math.max(1, Math.floor(tris.length / 12));
+  for (let i = 0; i < tris.length && pts.length < 12; i += step) pts.push(vtx(P, I[tris[i] * 3]));
+  let best: Circle | null = null;
+  for (const c of circles) {
+    const tol = Math.max(c.radius * 0.01, 1e-3);
+    const ok = pts.every((p) => {
+      const d = sub(p, c.center);
+      const ax = dot(d, c.normal);
+      const radial = Math.sqrt(Math.max(0, dot(d, d) - ax * ax));
+      return Math.abs(radial - c.radius) < tol;
+    });
+    // of the round edges at the ends of the face, the one nearest the click
+    if (ok && (!best || (near ? Math.abs(dot(sub(near, c.center), c.normal)) < Math.abs(dot(sub(near, best.center), best.normal)) : c.radius < best.radius))) best = c;
+  }
+  return best;
 }
 
 // ---------- the measurements ----------

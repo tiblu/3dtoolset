@@ -5,7 +5,8 @@
  */
 import { formatArea, formatLength, formatSize, formatVolume, MM_PER, toUnit, type LengthUnit, type Units } from '../units.ts';
 import { edgeTable, joinParts, meshStats, scaleInPlace, type MeshStats } from './mesh.ts';
-import { readMeshFile, type ReadResult } from './readers.ts';
+import { formatOf, readMeshFile, ReadError, type PartNode, type ReadResult } from './readers.ts';
+import { readBrep, type OcctModule } from './brep.ts';
 
 export interface LoadedModel {
   name: string;
@@ -18,6 +19,10 @@ export interface LoadedModel {
   /** in mm, joined */
   positions: Float32Array;
   indices: Uint32Array;
+  /** CAD files: B-rep face per triangle */
+  faces: Int32Array | null;
+  /** CAD files: the assembly tree */
+  tree: PartNode | null;
   parts: { name: string; firstTri: number; triCount: number }[];
   stats: MeshStats;
   turnedZUp: boolean;
@@ -27,8 +32,8 @@ export interface LoadedModel {
  * Reads a mesh file and scales it to mm. `assumeUnit` is used when the file states no units
  * (STL, OBJ, PLY); a file that states its units always wins.
  */
-export function loadModel(name: string, data: Uint8Array, assumeUnit: LengthUnit = 'mm'): LoadedModel {
-  const r = readMeshFile(name, data);
+export function loadModel(name: string, data: Uint8Array, assumeUnit: LengthUnit = 'mm', occt?: OcctModule): LoadedModel {
+  const r = readCadFile(name, data, occt);
   const j = joinParts(r.parts);
   const scale = r.fileUnit ? r.fileUnit.scale : MM_PER[assumeUnit === 'ft' ? 'in' : assumeUnit];
   scaleInPlace(j.positions, scale);
@@ -36,8 +41,19 @@ export function loadModel(name: string, data: Uint8Array, assumeUnit: LengthUnit
   return {
     name, format: r.format, notes: r.notes, fileUnit: r.fileUnit,
     sourceUnit: r.fileUnit ? r.fileUnit.unit : assumeUnit,
-    positions: j.positions, indices: j.indices, parts: j.ranges, stats, turnedZUp: !!r.turnedZUp,
+    positions: j.positions, indices: j.indices, faces: j.faces, tree: r.tree ?? null, parts: j.ranges, stats, turnedZUp: !!r.turnedZUp,
   };
+}
+
+/** Whether a file needs the CAD kernel (STEP, IGES, BREP). */
+export const needsKernel = (name: string) => { try { return formatOf(name).kind === 'solid'; } catch { return false; } };
+
+/** Any 3D file the viewer reads. STEP, IGES and BREP need the OpenCascade module. */
+export function readCadFile(name: string, data: Uint8Array, occt?: OcctModule): ReadResult & { format: string } {
+  const f = formatOf(name);
+  if (f.kind !== 'solid') return readMeshFile(name, data);
+  if (!occt) throw new ReadError(`${f.label} files need the CAD kernel, which isn't loaded.`);
+  return { ...readBrep(occt, f.ext, data), format: f.label };
 }
 
 /** Rescales a loaded model whose file has no units when the person says what they are. */

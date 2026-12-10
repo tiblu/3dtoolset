@@ -20,12 +20,12 @@ export const TOOLS: readonly ToolInfo[] = [
   {
     slug: 'cad-viewer',
     name: 'CAD Viewer',
-    description: 'Open a 3D model or drawing and measure it: sizes, distances, area and volume, in mm or inches.',
-    accepts: ['.stl', '.3mf', '.obj', '.ply', '.glb', '.gltf'],
+    description: 'Open a STEP, IGES or mesh file and measure it: sizes, holes, distances, area and volume, in mm or inches.',
+    accepts: ['.step', '.stp', '.igs', '.iges', '.brep', '.stl', '.3mf', '.obj', '.ply', '.glb', '.gltf'],
     cli: {
       command: 'cad-viewer',
-      summary: 'Size, area and volume of a 3D file as JSON, in the units you ask for (STL, 3MF, OBJ, PLY, glTF).',
-      example: 'npx 3dtoolset cad-viewer info part.stl --units in --json',
+      summary: 'Size, area and volume of a 3D file as JSON, in the units you ask for (STEP, IGES, STL, 3MF, OBJ, PLY, glTF).',
+      example: 'npx 3dtoolset cad-viewer info part.step --units in --json',
     },
   },
   {

@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { MeshBVH } from 'three-mesh-bvh';
 import { Viewport } from '../viewport.ts';
-import { closestOnSegment, flatRegion, type Circle, type V3 } from '../../core/cad/measure.ts';
+import { closestOnSegment, cylinderOf, flatRegion, type Circle, type FaceRegion, type V3 } from '../../core/cad/measure.ts';
 import { triNormal } from '../../core/cad/mesh.ts';
 
 export type SnapKind = 'vertex' | 'centre' | 'midpoint' | 'edge' | 'face' | 'point' | 'free';
@@ -16,6 +16,8 @@ export interface Snap { kind: SnapKind; point: V3; tri: number; normal: V3 | nul
 export interface MeshData {
   positions: Float32Array; indices: Uint32Array;
   edges: Uint32Array; circles: Circle[]; neighbours: Int32Array;
+  /** CAD files: B-rep face per triangle */
+  faces: Int32Array | null;
 }
 
 /** One measurement's drawing: lines, dots, maybe a ring or a face highlight, and a label. */
@@ -72,6 +74,7 @@ export class CadScene {
   setModel(d: MeshData) {
     this.clearModel();
     this.data = d;
+    this.visMask = null; this.visibleVerts = null;
     const P = d.positions, I = d.indices;
     if (I.length) {
       const g = new THREE.BufferGeometry();
@@ -227,7 +230,10 @@ export class CadScene {
       const i = hit.index;
       return { kind: 'point', point: [d.positions[i * 3], d.positions[i * 3 + 1], d.positions[i * 3 + 2]], tri: -1, normal: null };
     }
-    const hit = this.bvh!.raycastFirst(ray.ray, THREE.DoubleSide);
+    const vis = this.visMask;
+    const hit = vis
+      ? this.bvh!.raycast(ray.ray, THREE.DoubleSide).filter((h) => h.faceIndex != null && vis[h.faceIndex]).sort((a, b) => a.distance - b.distance)[0] ?? null
+      : this.bvh!.raycastFirst(ray.ray, THREE.DoubleSide);
     const P = d.positions, I = d.indices;
     const vtx = (i: number): V3 => [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]];
     const camDist = (p: V3) => this.vp.camera.position.distanceTo(new THREE.Vector3(...p));
@@ -237,6 +243,7 @@ export class CadScene {
       // circle centres (holes have no surface at their centre, so this comes before the hit test)
       let best: Snap | null = null, bestD = R;
       for (const c of d.circles) {
+        if (this.visibleVerts && c.v !== undefined && !this.visibleVerts[c.v]) continue;
         const dd = px(c.center);
         if (dd < bestD && toScreen(c.center)[2] < 1 && (!hit || camDist(c.center) <= hit.distance + c.radius * 2.2)) { bestD = dd; best = { kind: 'centre', point: c.center, tri: -1, normal: c.normal, circle: c }; }
       }
@@ -279,10 +286,49 @@ export class CadScene {
     return { kind: free ? 'free' : 'face', point: [hit.point.x, hit.point.y, hit.point.z], tri: hit.faceIndex, normal: n };
   }
 
-  flatFace(tri: number) {
+  /** The face under a triangle: a flat region of a mesh, or the whole B-rep face of a CAD file. */
+  flatFace(tri: number): FaceRegion {
     const d = this.data!;
-    return flatRegion(d.positions, d.indices, d.neighbours, tri);
+    return flatRegion(d.positions, d.indices, d.neighbours, tri, 1, d.faces);
   }
+
+  /** The cylinder a curved B-rep face lies on, as one of its round edges. */
+  cylinder(r: FaceRegion, near?: V3): Circle | null {
+    const d = this.data!;
+    return r.planar ? null : cylinderOf(d.positions, d.indices, r.tris, d.circles, near);
+  }
+
+  /** Shows only the given triangles (parts hidden in the parts list are left out of view and picking). */
+  setVisibleTris(mask: Uint8Array | null) {
+    const d = this.data;
+    if (!d || !d.indices.length) return;
+    let I = d.indices;
+    if (mask) {
+      const keep: number[] = [];
+      for (let t = 0; t < I.length / 3; t++) if (mask[t]) keep.push(I[t * 3], I[t * 3 + 1], I[t * 3 + 2]);
+      I = new Uint32Array(keep);
+    }
+    const shown = this.model.children[0] as THREE.Mesh;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(d.positions, 3));
+    g.setIndex(new THREE.BufferAttribute(I, 1));
+    shown.geometry.dispose();
+    shown.geometry = I.length ? toCreasedNormals(g, (25 * Math.PI) / 180) : g;
+    // picking keeps the original triangle numbers: hidden ones are skipped by the test below
+    this.visMask = mask;
+    const vis = new Uint8Array(d.positions.length / 3);
+    for (let i = 0; i < I.length; i++) vis[I[i]] = 1;
+    this.visibleVerts = mask ? vis : null;
+    if (this.edgeLines) {
+      const e: number[] = [];
+      for (let i = 0; i < d.edges.length; i += 2) if (vis[d.edges[i]] && vis[d.edges[i + 1]]) e.push(d.edges[i], d.edges[i + 1]);
+      this.edgeLines.geometry.setIndex(new THREE.BufferAttribute(new Uint32Array(e), 1));
+    }
+    this.vp.render();
+  }
+  /** 1 per triangle that is shown; null = all */
+  private visMask: Uint8Array | null = null;
+  private visibleVerts: Uint8Array | null = null;
 
   // ---------- labels ----------
   private placeLabels() {
