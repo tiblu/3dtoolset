@@ -5,9 +5,12 @@ import { handOver, navigate, useRoute } from './router.ts';
 import { Home } from './home.tsx';
 import { IconBurger, IconCap, IconGear, IconHelp, IconHome, IconLogo, IconSearch, IconShield, TOOL_ICONS } from './icons.tsx';
 import { clearHistory, storageUsed } from './store.ts';
+import { lastUnits } from './units.ts';
+import { UNIT_NAMES } from '../core/units.ts';
 
 // tool pages load on demand, so Home stays small
 const PAGES: Record<string, () => Promise<ComponentType<{ query: string }>>> = {
+  'cad-viewer': () => import('./cadviewer/CadViewerPage.tsx').then((m) => m.CadViewerPage),
   'gcode-viewer': () => import('./gcode/GcodePage.tsx').then((m) => m.GcodePage),
   'square-tube-end-cap': () => import('./endcap/EndCapPage.tsx').then((m) => m.EndCapPage),
 };
@@ -25,7 +28,17 @@ function LazyPage({ slug, query }: { slug: string; query: string }) {
   return Comp ? <Comp query={query} /> : <div class="home muted">Loading…</div>;
 }
 
-const ACCEPTS = (name: string) => TOOLS.find((t) => t.accepts?.some((ext) => name.toLowerCase().endsWith(ext)));
+/** The tool that opens a dropped file: the longest matching extension wins (.gcode.3mf goes to
+ *  the G-code viewer, .3mf to the CAD Viewer); on a tie, the tool already open keeps it. */
+function ACCEPTS(name: string, current: string) {
+  const n = name.toLowerCase();
+  let best: (typeof TOOLS)[number] | undefined, bestLen = 0;
+  for (const t of TOOLS) for (const ext of t.accepts ?? []) {
+    if (n.endsWith(ext) && (ext.length > bestLen || (ext.length === bestLen && t.slug === current))) { best = t; bestLen = ext.length; }
+  }
+  return best;
+}
+const ALL_EXTS = [...new Set(TOOLS.flatMap((t) => t.accepts ?? []))].join(' ');
 
 export function App() {
   const route = useRoute();
@@ -67,8 +80,8 @@ export function App() {
       e.preventDefault(); depth = 0; setDragName(null);
       const f = e.dataTransfer?.files?.[0];
       if (!f) return;
-      const t = ACCEPTS(f.name);
-      if (!t) { alertToast(`No tool opens ${f.name} yet. The G-code viewer opens .gcode, .gco, .g and .gcode.3mf.`); return; }
+      const t = ACCEPTS(f.name, route.path);
+      if (!t) { alertToast(`No tool opens ${f.name} yet. Files that open: ${ALL_EXTS}`); return; }
       handOver(f);
       if (route.path === t.slug) dispatchEvent(new CustomEvent('3dt:file')); else navigate(t.slug);
     };
@@ -144,7 +157,7 @@ function ToolMenu({ current, close }: { current: string; close: (focusBurger: bo
             {!list.length && <li class="muted" style="padding: 8px 12px">No tool matches “{q}”.</li>}
           </ul>
         </div>
-        <div class="drawer-note">Esc closes this menu. The list stays alphabetical as tools are added.</div>
+        <div class="drawer-note">Esc closes this menu. The CAD Viewer comes first, then the tools that make parts, then the G-code viewer.</div>
       </nav>
     </>
   );
@@ -170,12 +183,12 @@ function SettingsDialog({ close }: { close: () => void }) {
     <Dialog title="Settings" close={close}>
       <table>
         <tbody>
-          <tr><td class="muted">Units</td><td>Millimetres</td></tr>
+          <tr><td class="muted">Units</td><td>{(() => { const u = lastUnits(); return `${UNIT_NAMES[u.unit]} · ${u.precision}`; })()}</td></tr>
           <tr><td class="muted">Theme</td><td>Dark</td></tr>
           <tr><td class="muted">Stored on this device</td><td class="mono">{used === null ? '—' : `${(used / 1024 / 1024).toFixed(1)} MB`}</td></tr>
         </tbody>
       </table>
-      <p class="hint">Recent items and copies of opened G-code files (up to 50 MB each) stay in this browser. Nothing is uploaded.</p>
+      <p class="hint">Units are your last choice in any tool; files that state their own units open in those. Recent items and copies of opened files (up to 50 MB each) stay in this browser. Nothing is uploaded.</p>
       <button type="button" class="btn" onClick={async () => { await clearHistory(); setCleared(true); }}>{cleared ? 'History cleared' : 'Clear history'}</button>
     </Dialog>
   );
@@ -185,6 +198,7 @@ function HelpDialog({ close }: { close: () => void }) {
   const rows: [string, string][] = [
     ['Ctrl K', 'Open the tool menu and find a tool'], ['?', 'This help'], ['Esc', 'Close menus and dialogs'],
     ['Left-drag', 'Orbit'], ['Right-drag, Shift+drag', 'Pan'], ['Wheel', 'Zoom'], ['0 1 2 3 · F', 'Iso, top, front, right view · fit'],
+    ['S M D A R', 'CAD Viewer: select, distance, diameter, angle, area'], ['Alt (hold)', 'CAD Viewer: place a point without snapping'], ['Del · Esc', 'CAD Viewer: delete the selected measurement · cancel'],
     ['D', 'End cap: switch 3D / Dimensions'], ['↑ ↓ (Shift ×10)', 'G-code: layer up / down'], ['← →', 'G-code: one move back / forward'], ['Space', 'G-code: play / pause'],
   ];
   return (

@@ -35,7 +35,8 @@
     "preact": "^11.2.0",
     "replicad": "^1.2.1",
     "replicad-opencascadejs": "^1.2.1",
-    "three": "^0.187.0"
+    "three": "^0.187.0",
+    "three-mesh-bvh": "^0.10.1"
   },
   "devDependencies": {
     "@preact/preset-vite": "^2.10.6",

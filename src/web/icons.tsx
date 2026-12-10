@@ -42,6 +42,7 @@ export const IconClose = (p: P) => <I size={16} {...p}><path d="M6 6l12 12M18 6 
 export const IconWarn = (p: P) => <I size={16} {...p}><path d="M12 3 2 20h20z" /><path d="M12 10v4M12 17h.01" /></I>;
 
 export const TOOL_ICONS: Record<string, ComponentType<{ size?: number }>> = {
+  'cad-viewer': IconCube,
   'gcode-viewer': IconLayers,
   'square-tube-end-cap': IconCap,
 };

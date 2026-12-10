@@ -1,4 +1,8 @@
 {
+  "cad-viewer": {
+    "label": "120 × 80 × 40 mm · 3MF",
+    "alt": "The sample flange bracket with its dashed size box"
+  },
   "square-tube-end-cap": {
     "label": "70 × 70 × 4 · Stiff · PETG",
     "alt": "The 70 × 70 × 4 end cap in print orientation, head on the bed, fingers up"

@@ -38,7 +38,9 @@ export function Home() {
     if (!r.fileId) return;
     e.preventDefault();
     const blob = await recentFile(r.fileId);
-    if (blob) { handOver(new File([blob], r.title)); navigate(r.tool); } else navigate(r.tool);
+    // the entry's link carries what was chosen for the file (e.g. its units)
+    if (blob) handOver(new File([blob], r.title));
+    if (r.href.startsWith(`#/${r.tool}`)) location.hash = r.href; else navigate(r.tool);
   };
 
   return (
@@ -97,7 +99,8 @@ function ToolCard({ tool }: { tool: ToolInfo }) {
   const href = `#/${tool.slug}`;
   const shot = (PREVIEWS as Record<string, { label: string; alt: string }>)[tool.slug];
   const fileInput = useRef<HTMLInputElement>(null);
-  const tags = tool.slug === 'square-tube-end-cap' ? ['Parametric', 'STL · 3MF · STEP'] : tool.accepts ?? [];
+  const tags = tool.slug === 'square-tube-end-cap' ? ['Parametric', 'STL · 3MF · STEP']
+    : tool.slug === 'cad-viewer' ? ['STL · 3MF · OBJ · PLY · glTF', 'mm · inches'] : tool.accepts ?? [];
   return (
     <article class="card">
       <a class="shot" href={href} tabIndex={-1} aria-hidden="true">
@@ -114,9 +117,9 @@ function ToolCard({ tool }: { tool: ToolInfo }) {
         <p>{tool.description}</p>
         {!!tags.length && <div class="chips">{tags.map((x) => <span key={x} class={`chip${/^[.A-Z]{2,}|^\./.test(x) ? ' mono' : ''}`}>{x}</span>)}</div>}
         <div class="actions">
-          {tool.slug === 'gcode-viewer' ? (
+          {tool.slug === 'gcode-viewer' || tool.slug === 'cad-viewer' ? (
             <>
-              <button type="button" class="btn primary" onClick={() => fileInput.current?.click()}><IconDownload />Open a G-code file</button>
+              <button type="button" class="btn primary" onClick={() => fileInput.current?.click()}><IconDownload />{tool.slug === 'cad-viewer' ? 'Open a file' : 'Open a G-code file'}</button>
               <a class="btn" href={`${href}?sample=1`}>Try a sample</a>
               <input ref={fileInput} type="file" hidden accept={tool.accepts?.join(',')}
                 onChange={(e) => { const f = e.currentTarget.files?.[0]; if (f) { handOver(f); navigate(tool.slug); } }} />

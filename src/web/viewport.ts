@@ -19,6 +19,8 @@ export class Viewport {
   private host: HTMLElement;
   private keyHandler: (e: KeyboardEvent) => void;
   onBeforeRender?: () => void;
+  /** called when fit() turns the camera to a named view (buttons or keys 0–3, F) */
+  onView?: (view: ViewName) => void;
 
   constructor(host: HTMLElement) {
     this.host = host;
@@ -58,13 +60,14 @@ export class Viewport {
     if (import.meta.env.DEV) (globalThis as { __viewport?: Viewport }).__viewport = this;
   }
 
-  /** Bed grid: 10 mm cells around the content, 50 mm stronger. */
-  setGrid(halfSize: number, cx = 0, cy = 0) {
+  /** Bed grid: `step` mm cells (default 10) around the content, every 5th line stronger. */
+  setGrid(halfSize: number, cx = 0, cy = 0, step = 10, z = 0) {
     this.grid.clear();
-    const n = Math.ceil(halfSize / 10) * 10;
+    const n = Math.ceil(halfSize / step) * step;
     const minor: number[] = [], major: number[] = [];
-    for (let v = -n; v <= n; v += 10) {
-      const arr = v % 50 === 0 ? major : minor;
+    for (let i = -n / step; i <= n / step; i++) {
+      const v = i * step;
+      const arr = i % 5 === 0 ? major : minor;
       arr.push(cx + v, cy - n, 0, cx + v, cy + n, 0, cx - n, cy + v, 0, cx + n, cy + v, 0);
     }
     const mk = (pts: number[], color: number, opacity: number) => {
@@ -73,7 +76,7 @@ export class Viewport {
       return new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color, transparent: true, opacity, depthWrite: false }));
     };
     this.grid.add(mk(minor, 0x3a424d, 0.45), mk(major, 0x56606c, 0.6));
-    this.grid.position.z = -0.01;
+    this.grid.position.z = z - 0.01 * step / 10;
     this.render();
   }
 
@@ -89,13 +92,17 @@ export class Viewport {
       iso: new THREE.Vector3(0.62, -0.9, 0.62), top: new THREE.Vector3(0, -0.0001, 1),
       front: new THREE.Vector3(0, -1, 0.0001), right: new THREE.Vector3(1, 0, 0.0001),
     };
-    const dist = r / Math.sin(THREE.MathUtils.degToRad(this.camera.fov / 2)) * 1.05;
+    // fit the tighter of the vertical and horizontal fields of view (portrait phones)
+    const half = THREE.MathUtils.degToRad(this.camera.fov / 2);
+    const halfW = Math.atan(Math.tan(half) * this.camera.aspect);
+    const dist = r / Math.sin(Math.min(half, halfW)) * 1.05;
     this.camera.position.copy(c).addScaledVector(dirs[view].normalize(), dist);
     this.camera.near = dist / 100; this.camera.far = dist * 100;
     this.camera.updateProjectionMatrix();
     this.controls.target.copy(c);
     this.controls.update();
     this.render();
+    this.onView?.(view);
   }
 
   private centreOn(e: MouseEvent) {

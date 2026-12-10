@@ -1,6 +1,7 @@
 """Capture the Home card previews from the tools themselves.
 
     python3 scripts/make_previews.py            # (re)write public/previews/ and src/web/previews.json
+    python3 scripts/make_previews.py cad-viewer # only these tools; the others are kept
 
 For each tool it opens the real page in headless Chrome (against a Vite dev server it
 starts), hides the overlays, frames the 3D view and takes one picture. Out come
@@ -30,6 +31,13 @@ CHROME = next((p for p in ("/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/
 # What each card shows. `zoom` < 1 moves the camera closer than the tool's own framing.
 TOOLS = [
     {
+        "slug": "cad-viewer",
+        "route": "#/cad-viewer?sample=1",
+        "zoom": 0.82,
+        "label": "120 × 80 × 40 mm · 3MF",
+        "alt": "The sample flange bracket with its dashed size box",
+    },
+    {
         "slug": "square-tube-end-cap",
         "route": "#/square-tube-end-cap?size=70x70x4&tol=1,1&mat=petg&fit=stiff&v=1",
         "zoom": 0.8,
@@ -47,7 +55,8 @@ TOOLS = [
 ]
 
 HIDE = """
-.topbar, .side, .toolbar, .hints, .overlay-cards, .layer-slider, .scrubber, .code-panel { display: none !important; }
+.topbar, .side, .toolbar, .hints, .overlay-cards, .layer-slider, .scrubber, .code-panel,
+.cv-side, .cv-bottom, .cv-overlay, .cv-banner { display: none !important; }
 """
 
 
@@ -79,14 +88,21 @@ def main():
     port = free_port()
     server = subprocess.Popen(["npx", "vite", "--port", str(port), "--strictPort"], cwd=ROOT,
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    only = set(sys.argv[1:])
     meta = {}
+    if only and os.path.exists(META):
+        with open(META) as f:
+            meta = json.load(f)
     try:
         base = f"http://127.0.0.1:{port}/"
         wait_for(base)
         with sync_playwright() as pw:
             browser = pw.chromium.launch(executable_path=CHROME, args=["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
             for tool in TOOLS:
-                meta[tool["slug"]] = capture(browser, base, tool)
+                if not only or tool["slug"] in only:
+                    meta[tool["slug"]] = capture(browser, base, tool)
+            # keep the file in the tools' order
+            meta = {t["slug"]: meta[t["slug"]] for t in TOOLS if t["slug"] in meta}
             browser.close()
     finally:
         os.killpg(server.pid, 15)

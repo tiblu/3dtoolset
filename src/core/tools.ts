@@ -1,6 +1,7 @@
 /**
  * The tool list: Home grid, burger menu, `3dtoolset --list` and llms.txt all read it.
- * Its order is the suggested order: tools that make parts first, viewers last.
+ * Its order is the suggested order: the CAD Viewer first (open anything), then the tools that
+ * make parts, the G-code viewer last.
  */
 
 export const APP_URL = 'https://tiblu.github.io/3dtoolset/';
@@ -16,6 +17,17 @@ export interface ToolInfo {
 }
 
 export const TOOLS: readonly ToolInfo[] = [
+  {
+    slug: 'cad-viewer',
+    name: 'CAD Viewer',
+    description: 'Open a 3D model or drawing and measure it: sizes, distances, area and volume, in mm or inches.',
+    accepts: ['.stl', '.3mf', '.obj', '.ply', '.glb', '.gltf'],
+    cli: {
+      command: 'cad-viewer',
+      summary: 'Size, area and volume of a 3D file as JSON, in the units you ask for (STL, 3MF, OBJ, PLY, glTF).',
+      example: 'npx 3dtoolset cad-viewer info part.stl --units in --json',
+    },
+  },
   {
     slug: 'square-tube-end-cap',
     name: 'Square tube end cap',

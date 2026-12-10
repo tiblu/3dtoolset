@@ -78,6 +78,17 @@ export async function addRecent(item: Omit<RecentItem, 'when'>, file?: Blob) {
   } catch { /* storage full or blocked: Recent is a convenience */ }
 }
 
+/** Changes an entry without touching its stored file (e.g. the units chosen for it). */
+export async function updateRecent(id: string, patch: Partial<Pick<RecentItem, 'href' | 'title'>>) {
+  try {
+    const all = await listRecent();
+    const r = all.find((x) => x.id === id);
+    if (!r) return;
+    await tx(RECENT, 'readwrite', (s) => s.put({ ...r, ...patch }));
+    changed();
+  } catch { /* Recent is a convenience */ }
+}
+
 export async function recentFile(fileId: string): Promise<Blob | undefined> {
   try { return await tx<Blob>(FILES, 'readonly', (s) => s.get(fileId)); } catch { return undefined; }
 }

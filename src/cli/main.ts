@@ -20,6 +20,9 @@ import { summarize, formatDuration } from '../core/gcode/summary.ts';
 import { layerSvg } from '../core/gcode/render.ts';
 import { sampleGcode } from '../core/gcode/sample.ts';
 import { unzipGcode3mf } from '../core/gcode/archive.ts';
+import { loadModel, modelInfo } from '../core/cad/info.ts';
+import { ReadError } from '../core/cad/readers.ts';
+import { MM_PER, normalizeUnits, unitsFor, type LengthUnit, type Precision } from '../core/units.ts';
 
 const VERSION = '0.1.0';
 const EXIT_OK = 0, EXIT_BUILD = 1, EXIT_INPUT = 2;
@@ -93,6 +96,25 @@ Examples:
   npx 3dtoolset gcode-info print.gcode
   npx 3dtoolset gcode-info print.gcode --json --layers
   npx 3dtoolset gcode-info print.gcode --svg-layer 1 --out first-layer.svg`;
+
+const CAD_HELP = `npx 3dtoolset cad-viewer info FILE [options]
+
+Size, surface area and volume of a 3D file: STL, 3MF, OBJ, PLY, glTF / GLB.
+(STEP, IGES and the 2D drawings open in the app for now.)
+
+Options:
+  --units U         show numbers in mm, cm, m, in or ft (ft prints feet + inches,
+                    JSON numbers are in inches). Default: the file's own units, else mm.
+  --precision P     0.1, 0.01, 0.001, or for inches 1/16, 1/32, 1/64
+  --file-units U    what the numbers in a file without units mean (STL, OBJ, PLY).
+                    Default mm. Files that state units (3MF, glTF) ignore it.
+  --json            the result as JSON, numbers in --units and in mm
+  -h, --help
+
+Examples:
+  npx 3dtoolset cad-viewer info bracket.stl
+  npx 3dtoolset cad-viewer info part.3mf --units in --json
+  npx 3dtoolset cad-viewer info old-part.stl --file-units in --units mm`;
 
 function parse<O extends NonNullable<Parameters<typeof parseArgs>[0]>['options']>(argv: string[], options: O) {
   try {
@@ -284,6 +306,48 @@ async function gcodeInfo(argv: string[]): Promise<number> {
   return EXIT_OK;
 }
 
+const LENGTH_UNITS = Object.keys(MM_PER) as LengthUnit[];
+function unitArg(v: unknown, flag: string): LengthUnit | undefined {
+  if (v === undefined) return undefined;
+  const s = String(v).toLowerCase();
+  if (!LENGTH_UNITS.includes(s as LengthUnit)) throw new CliError(`${flag} must be one of ${LENGTH_UNITS.join(', ')}, got '${v}'`);
+  return s as LengthUnit;
+}
+
+async function cadViewer(argv: string[]): Promise<number> {
+  const { values, positionals } = parse(argv, {
+    units: { type: 'string' }, precision: { type: 'string' }, 'file-units': { type: 'string' },
+    json: { type: 'boolean' }, help: { type: 'boolean', short: 'h' },
+  });
+  if (values.help || !positionals.length) { out(CAD_HELP); return values.help ? EXIT_OK : EXIT_INPUT; }
+  let [sub, file] = positionals;
+  if (sub !== 'info') { file = sub; sub = 'info'; } // `cad-viewer part.stl` works too
+  if (!file) throw new CliError('Give a file. See --help.');
+  const shown = unitArg(values.units, '--units');
+  const assume = unitArg(values['file-units'], '--file-units') ?? 'mm';
+  let data: Uint8Array;
+  try { data = new Uint8Array(readFileSync(file)); } catch (e) { throw new CliError(`Can't read ${file}: ${(e as Error).message}`); }
+  let model;
+  try { model = loadModel(basename(file), data, assume); } catch (e) {
+    const msg = `${basename(file)}: ${(e as Error).message}`;
+    if (!(e instanceof ReadError) && !(e instanceof SyntaxError)) throw e;
+    if (values.json) out(JSON.stringify({ tool: 'cad-viewer', ok: false, error: { message: msg } }, null, 2)); else err(msg);
+    return EXIT_INPUT;
+  }
+  const base = unitsFor(shown ?? model.sourceUnit);
+  const units = normalizeUnits({ ...base, precision: (values.precision as Precision | undefined) ?? base.precision });
+  if (values.precision !== undefined && units.precision !== values.precision) throw new CliError(`--precision ${values.precision} doesn't fit ${units.unit}. Metric: 0.1, 0.01, 0.001. Inches: 0.01, 0.001, 1/16, 1/32, 1/64`);
+  const info = modelInfo(model, units);
+  if (values.json) { out(JSON.stringify({ tool: 'cad-viewer', ok: true, ...info }, null, 2)); return EXIT_OK; }
+  out(`${info.file} (${info.format}${info.notes.length ? ', ' + info.notes.join(', ') : ''})`);
+  out(`  units in the file: ${info.units.file ? `${info.units.file.unit} (${info.units.file.source})` : `none, read as ${info.units.assumed}`}`);
+  if (info.text.size) out(`  size     ${info.text.size}`);
+  out(`  area     ${info.text.area}`);
+  out(`  volume   ${info.text.volume ?? 'not closed, so no volume'}${info.insideOut ? ' (faces point inwards)' : ''}`);
+  out(`  ${info.triangles} triangles, ${info.vertices} vertices${info.parts.length > 1 ? `, ${info.parts.length} parts` : ''}`);
+  return EXIT_OK;
+}
+
 export async function main(argv: string[]): Promise<number> {
   const [cmd, ...rest] = argv;
   if (!cmd || cmd === '--help' || cmd === '-h' || cmd === 'help') { out(MAIN_HELP); return cmd ? EXIT_OK : EXIT_INPUT; }
@@ -294,6 +358,7 @@ export async function main(argv: string[]): Promise<number> {
   }
   if (cmd === TOOL_SLUG) return endCap(rest);
   if (cmd === 'gcode-info' || cmd === 'gcode-viewer') return gcodeInfo(rest);
+  if (cmd === 'cad-viewer') return cadViewer(rest);
   throw new CliError(`Unknown tool '${cmd}'. Run --list to see the tools.`);
 }
 

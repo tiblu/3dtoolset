@@ -1,0 +1,649 @@
+/**
+ * CAD Viewer: open a 3D file, turn it around and measure it. Layout and behaviour follow the
+ * "Tool 4 · CAD Viewer" boards on the design canvas (Viewer3D, ViewerEmpty, ViewerStates).
+ * This version reads meshes (STL, 3MF, OBJ, PLY, glTF); STEP, IGES and drawings come next.
+ */
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import type { LoadedModel } from '../../core/cad/info.ts';
+import { reassumeUnit } from '../../core/cad/info.ts';
+import { circleFrom3, cornerAngle, distance, faceAngle, faceGap, unpackCircles, type Circle, type V3 } from '../../core/cad/measure.ts';
+import { extOf } from '../../core/cad/readers.ts';
+import { toBinarySTL } from '../../core/mesh/stl.ts';
+import { downloadName, toolBySlug } from '../../core/tools.ts';
+import {
+  formatArea, formatLength, formatNumber, formatSize, formatVolume, IMPERIAL_PRECISIONS, IMPERIAL_UNITS, METRIC_PRECISIONS, METRIC_UNITS,
+  MM_PER, normalizeUnits, UNIT_LABELS, UNIT_NAMES, unitsFor, type LengthUnit, type Precision, type Units,
+} from '../../core/units.ts';
+import { alertToast } from '../app.tsx';
+import { IconDownload } from '../icons.tsx';
+import { replaceQuery, takeHandOver } from '../router.ts';
+import { addRecent, pref, setPref, updateRecent } from '../store.ts';
+import { lastUnits, setLastUnits } from '../units.ts';
+import type { ViewName } from '../viewport.ts';
+import { CadScene, type Drawing, type MeshData, type Snap } from './scene.ts';
+
+const SLUG = 'cad-viewer';
+type Tool = 'select' | 'distance' | 'diameter' | 'angle' | 'area';
+const TOOLS: [Tool, string, string, string][] = [
+  ['select', 'Select', 'S', 'Turn the part and pick a measurement: click its label. Del removes it.'],
+  ['distance', 'Distance', 'M', 'Click two points, edges or faces. Two parallel faces give their gap: wall thickness.'],
+  ['diameter', 'Diameter', 'D', 'Click a round edge, or three points on a curve. Shows Ø, R and the centre.'],
+  ['angle', 'Angle', 'A', 'Click two flat faces, or three points with the corner in the middle.'],
+  ['area', 'Area', 'R', 'Click a flat face. Shift-click adds more faces to the total.'],
+];
+const SNAP_NAMES: Record<Snap['kind'], string> = { vertex: 'Corner', centre: 'Circle centre', midpoint: 'Middle of edge', edge: 'Edge', face: 'Face', point: 'Point', free: 'Free point' };
+
+type Meas =
+  | { id: string; kind: 'distance'; a: V3; b: V3; how: string }
+  | { id: string; kind: 'gap'; a: V3; b: V3; n: V3 }
+  | { id: string; kind: 'diameter'; c: Circle; how: string }
+  | { id: string; kind: 'angle'; n1: V3; n2: V3; a: V3; b: V3 }
+  | { id: string; kind: 'corner'; a: V3; b: V3; c: V3 }
+  | { id: string; kind: 'area'; tris: number[]; area: number; at: V3; faces: number };
+
+interface Loaded { model: LoadedModel; mesh: MeshData; file: File | null; sampleBytes: Uint8Array | null }
+
+const add = (a: V3, b: V3, s = 1): V3 => [a[0] + b[0] * s, a[1] + b[1] * s, a[2] + b[2] * s];
+const mid = (a: V3, b: V3): V3 => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2];
+const scaleV = (a: V3, f: number): V3 => [a[0] * f, a[1] * f, a[2] * f];
+const deg = (v: number) => `${v.toFixed(1)}°`;
+const sameUnits = (a: Units, b: Units) => a.unit === b.unit && a.precision === b.precision;
+const kb = (n: number) => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
+
+function scaleMeas(m: Meas, f: number): Meas {
+  switch (m.kind) {
+    case 'distance': return { ...m, a: scaleV(m.a, f), b: scaleV(m.b, f) };
+    case 'gap': return { ...m, a: scaleV(m.a, f), b: scaleV(m.b, f) };
+    case 'diameter': return { ...m, c: { ...m.c, center: scaleV(m.c.center, f), radius: m.c.radius * f } };
+    case 'angle': return { ...m, a: scaleV(m.a, f), b: scaleV(m.b, f) };
+    case 'corner': return { ...m, a: scaleV(m.a, f), b: scaleV(m.b, f), c: scaleV(m.c, f) };
+    case 'area': return { ...m, area: m.area * f * f, at: scaleV(m.at, f) };
+  }
+}
+
+/** Value, kind name, detail line and 3D drawing of a measurement, in the units shown. */
+function describe(m: Meas, u: Units, selected: boolean): { kind: string; value: string; detail: string; drawing: Drawing } {
+  const L = (mm: number) => formatLength(mm, u);
+  const base = { id: m.id, selected, dots: [] as V3[], lines: [] as V3[] };
+  switch (m.kind) {
+    case 'distance': {
+      const d = distance(m.a, m.b);
+      return { kind: 'Distance', value: L(d.length), detail: `${m.how} · Δ ${formatNumber(d.dx, u)} · ${formatNumber(d.dy, u)} · ${formatNumber(d.dz, u)}`,
+        drawing: { ...base, lines: [m.a, m.b], dots: [m.a, m.b], label: `${m.id} ${L(d.length)}`, at: mid(m.a, m.b) } };
+    }
+    case 'gap': {
+      const g = faceGap(m.a, m.n, m.b, m.n) ?? 0;
+      const s = (m.b[0] - m.a[0]) * m.n[0] + (m.b[1] - m.a[1]) * m.n[1] + (m.b[2] - m.a[2]) * m.n[2];
+      const foot = add(m.a, m.n, s);
+      return { kind: 'Face to face', value: L(g), detail: 'parallel faces · gap',
+        drawing: { ...base, lines: [m.a, foot], dots: [m.a, foot], label: `${m.id} ${L(g)}`, at: mid(m.a, foot) } };
+    }
+    case 'diameter':
+      return { kind: 'Diameter', value: `Ø ${L(m.c.radius * 2)}`, detail: `${m.how} · R ${L(m.c.radius)}`,
+        drawing: { ...base, ring: m.c, dots: [m.c.center], label: `${m.id} Ø ${L(m.c.radius * 2)}`, at: m.c.center } };
+    case 'angle': {
+      const a = faceAngle(m.n1, m.n2);
+      return { kind: 'Angle', value: deg(a.normals), detail: `between two faces · ${deg(a.faces)} inside`,
+        drawing: { ...base, lines: [m.a, m.b], dots: [m.a, m.b], label: `${m.id} ${deg(a.normals)}`, at: mid(m.a, m.b) } };
+    }
+    case 'corner': {
+      const a = cornerAngle(m.a, m.b, m.c);
+      return { kind: 'Angle', value: deg(a), detail: 'three points, corner in the middle',
+        drawing: { ...base, lines: [m.a, m.b, m.b, m.c], dots: [m.a, m.b, m.c], label: `${m.id} ${deg(a)}`, at: m.b } };
+    }
+    case 'area':
+      return { kind: 'Area', value: formatArea(m.area, u), detail: m.faces === 1 ? 'one flat face' : `${m.faces} flat faces`,
+        drawing: { ...base, tris: m.tris, label: `${m.id} ${formatArea(m.area, u)}`, at: m.at } };
+  }
+}
+
+/** A file without units: guess from its size. Read as mm, under 12 units across is small enough that inches are likelier. */
+function suggestUnit(rawMax: number): LengthUnit { return rawMax > 0 && rawMax < 12 ? 'in' : 'mm'; }
+
+export function CadViewerPage({ query }: { query: string }) {
+  const [phase, setPhase] = useState<'empty' | 'loading' | 'error' | 'loaded'>('empty');
+  const [step, setStep] = useState('');
+  const [error, setError] = useState<{ name: string; message: string } | null>(null);
+  const [loaded, setLoaded] = useState<Loaded | null>(null);
+  const [units, setUnits] = useState<Units>(lastUnits);
+  const [source, setSource] = useState<'file' | 'choice' | 'last'>('last');
+  const [banner, setBanner] = useState<{ remember: boolean } | null>(null);
+  const [tool, setTool] = useState<Tool>('distance');
+  const [meas, setMeas] = useState<Meas[]>([]);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [sizeBox, setSizeBox] = useState(true);
+  const [edges, setEdges] = useState(true);
+  const [view, setView] = useState<ViewName | null>('iso');
+  const [pendingN, setPendingN] = useState(0);
+  const [over, setOver] = useState(false);
+
+  const stage = useRef<HTMLDivElement>(null);
+  const overlay = useRef<HTMLDivElement>(null);
+  const axes = useRef<SVGSVGElement>(null);
+  const scene = useRef<CadScene | null>(null);
+  const worker = useRef<Worker | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const counter = useRef(0);
+  const pending = useRef<Snap[]>([]);
+  const recentId = useRef<string | null>(null);
+  const opts = useRef<{ units?: Units; assume?: LengthUnit }>({});
+  const lastHover = useRef<{ tri: number; region: Set<number> | null; tris: number[] | null }>({ tri: -1, region: null, tris: null });
+
+  // ---------- loading ----------
+  const load = (src: { file?: File; sample?: boolean }) => {
+    worker.current?.terminate();
+    const name = src.file?.name ?? 'sample';
+    const ext = src.file ? extOf(src.file.name) : '3mf';
+    const assume = opts.current.assume ?? pref<LengthUnit | null>(`cad.assume.${ext}`, null) ?? 'mm';
+    setPhase('loading'); setStep('Reading the file'); setError(null);
+    setMeas([]); setSelected(null); pending.current = []; setPendingN(0); counter.current = 0;
+    const w = new Worker(new URL('./load.worker.ts', import.meta.url), { type: 'module' });
+    worker.current = w;
+    w.onmessage = (e: MessageEvent) => {
+      const m = e.data;
+      if (m.type === 'progress') setStep(m.step);
+      else if (m.type === 'error') {
+        w.terminate(); worker.current = null;
+        setError({ name, message: m.known ? m.error : `Something went wrong reading it: ${m.error}` });
+        setPhase('error');
+      } else if (m.type === 'done') {
+        w.terminate(); worker.current = null;
+        let model = m.model as LoadedModel;
+        const mesh: MeshData = { positions: model.positions, indices: model.indices, edges: m.md.edges, circles: unpackCircles(m.md.circles), neighbours: m.md.neighbours };
+        // units shown: a link from Recent, else the file's own (not glTF: metres there are a convention), else the last choice
+        const fu = model.fileUnit;
+        let u: Units, s: typeof source;
+        if (opts.current.units) { u = opts.current.units; s = 'choice'; }
+        else if (fu && !model.format.startsWith('glTF')) { u = unitsFor(fu.unit); s = 'file'; }
+        else { u = lastUnits(); s = 'last'; }
+        // files without units: the suggestion, unless remembered or set in the link
+        const remembered = opts.current.assume ?? pref<LengthUnit | null>(`cad.assume.${ext}`, null);
+        if (!fu) {
+          const b = model.stats.bbox;
+          const rawMax = b ? Math.max(...[0, 1, 2].map((k) => b.max[k] - b.min[k])) / MM_PER[model.sourceUnit] : 0;
+          const want = remembered ?? suggestUnit(rawMax);
+          if (want !== model.sourceUnit) {
+            model = reassumeUnit(model, want);
+            mesh.positions = model.positions;
+            const f = MM_PER[want] / MM_PER[assume];
+            mesh.circles = mesh.circles.map((c) => ({ ...c, center: scaleV(c.center, f), radius: c.radius * f }));
+          }
+          setBanner(remembered ? null : { remember: true });
+        } else setBanner(null);
+        setUnits(u); setSource(s);
+        setLoaded({ model, mesh, file: src.file ?? null, sampleBytes: m.bytes });
+        setPhase('loaded');
+        opts.current = {};
+        if (src.file) {
+          recentId.current = `cad:${src.file.name}`;
+          addRecent({ id: recentId.current, tool: SLUG, title: src.file.name, href: recentHref(s === 'choice' ? u : null, fu ? null : model.sourceUnit) }, src.file);
+        } else recentId.current = null;
+      }
+    };
+    w.postMessage({ ...src, assume });
+  };
+
+  const recentHref = (u: Units | null, assume: LengthUnit | null) => {
+    const q = new URLSearchParams();
+    if (u) { q.set('units', u.unit); q.set('prec', u.precision); }
+    if (assume) q.set('assume', assume);
+    const s = q.toString();
+    return `#/${SLUG}${s ? `?${s}` : ''}`;
+  };
+
+  // link options (from Recent) and the sample
+  useEffect(() => {
+    const q = new URLSearchParams(query);
+    if (q.get('units')) opts.current.units = normalizeUnits({ unit: q.get('units') as LengthUnit, precision: (q.get('prec') ?? undefined) as Precision | undefined });
+    if (q.get('assume') && (q.get('assume')! in MM_PER)) opts.current.assume = q.get('assume') as LengthUnit;
+    if (q.get('sample') === '1') { replaceQuery(SLUG, ''); load({ sample: true }); }
+  }, [query]);
+
+  // files handed over by the global drop target, Home or Recent
+  useEffect(() => {
+    const take = () => { const f = takeHandOver(); if (f) load({ file: f }); };
+    take();
+    addEventListener('3dt:file', take);
+    return () => { removeEventListener('3dt:file', take); worker.current?.terminate(); };
+  }, []);
+
+  const openPicker = () => fileInput.current?.click();
+
+  // ---------- scene ----------
+  useEffect(() => {
+    if (phase !== 'loaded' || !loaded || !stage.current || !overlay.current) return;
+    if (!scene.current) {
+      scene.current = new CadScene(stage.current, overlay.current);
+      scene.current.vp.onView = (v) => setView(v);
+      scene.current.vp.controls.addEventListener('start', () => setView(null));
+      scene.current.onLabelClick = (id) => { setSelected((s) => (s === id ? null : id)); };
+    }
+    scene.current.setAxes(axes.current);
+    scene.current.setModel(loaded.mesh);
+    setView('iso');
+  }, [phase, loaded?.mesh.positions]);
+  useEffect(() => () => { scene.current?.dispose(); scene.current = null; }, []);
+  useEffect(() => { if (phase !== 'loaded') { scene.current?.dispose(); scene.current = null; } }, [phase]);
+
+  const size = useMemo(() => {
+    const b = loaded?.model.stats.bbox;
+    return b ? [0, 1, 2].map((k) => b.max[k] - b.min[k]) : null;
+  }, [loaded]);
+
+  useEffect(() => {
+    if (!scene.current || !size) return;
+    scene.current.setSizeBox(sizeBox, [formatLength(size[0], units), formatLength(size[1], units), formatLength(size[2], units)]);
+  }, [sizeBox, units, size, phase]);
+  useEffect(() => { scene.current?.setEdges(edges); }, [edges, phase, loaded]);
+
+  const described = useMemo(() => meas.map((m) => ({ m, ...describe(m, units, m.id === selected) })), [meas, units, selected]);
+  useEffect(() => { scene.current?.setDrawings(described.map((d) => d.drawing)); }, [described, phase]);
+
+  // ---------- picking ----------
+  const toolRef = useRef(tool); toolRef.current = tool;
+  const unitsRef = useRef(units); unitsRef.current = units;
+  const measRef = useRef(meas); measRef.current = meas;
+  const nextId = () => `M${++counter.current}`;
+  const push = (m: Meas) => { setMeas((l) => [...l, m]); setSelected(null); };
+
+  const hoverTip = (s: Snap | null): string => {
+    if (!s) return '';
+    const u = unitsRef.current, p = pending.current, t = toolRef.current;
+    if (t === 'distance' && p.length === 1) {
+      const a = p[0];
+      if (a.kind === 'face' && s.kind === 'face' && a.normal && s.normal) {
+        const g = faceGap(a.point, a.normal, s.point, s.normal);
+        if (g !== null) return `Face to face · ${formatLength(g, u)}`;
+      }
+      return `${SNAP_NAMES[s.kind]} · ${formatLength(distance(a.point, s.point).length, u)}`;
+    }
+    if (t === 'diameter' && s.circle) return `Round edge · Ø ${formatLength(s.circle.radius * 2, u)}`;
+    if (t === 'diameter' && s.kind === 'centre' && s.circle) return `Circle centre · Ø ${formatLength(s.circle.radius * 2, u)}`;
+    if (t === 'area' && s.tri >= 0) return 'Flat face · click to measure';
+    if (t === 'select') return '';
+    return SNAP_NAMES[s.kind];
+  };
+
+  const onHover = (s: Snap | null) => {
+    const sc = scene.current!;
+    const t = toolRef.current;
+    sc.setHover(s, pending.current.map((p) => p.point), t === 'diameter' && s?.circle ? s.circle : null, t === 'select' ? '' : hoverTip(s));
+    // flat face under the cursor, for Area and for Angle's faces
+    const wantFace = (t === 'area' || (t === 'angle' && (!pending.current.length || pending.current[0].kind === 'face'))) && s && s.kind === 'face';
+    const lh = lastHover.current;
+    if (!wantFace) { if (lh.tris) { sc.highlightFace(null); lastHover.current = { tri: -1, region: null, tris: null }; } return; }
+    if (lh.region?.has(s!.tri)) return;
+    const r = sc.flatFace(s!.tri);
+    lastHover.current = { tri: s!.tri, region: new Set(r.tris), tris: r.tris };
+    sc.highlightFace(r.tris);
+  };
+
+  const onClick = (s: Snap | null, shift: boolean) => {
+    const t = toolRef.current;
+    if (t === 'select') { setSelected(null); return; }
+    if (!s) return;
+    const p = pending.current;
+    const done = () => { pending.current = []; setPendingN(0); };
+    const keep = (x: Snap) => { pending.current = [...p, x]; setPendingN(pending.current.length); };
+    if (t === 'distance') {
+      if (!p.length) return keep(s);
+      const a = p[0];
+      if (a.kind === 'face' && s.kind === 'face' && a.normal && s.normal && faceGap(a.point, a.normal, s.point, s.normal) !== null) {
+        push({ id: nextId(), kind: 'gap', a: a.point, b: s.point, n: a.normal });
+      } else {
+        const nm = (k: Snap['kind']) => ({ vertex: 'corner', centre: 'centre', midpoint: 'edge middle', edge: 'edge', face: 'face', point: 'point', free: 'free' })[k];
+        push({ id: nextId(), kind: 'distance', a: a.point, b: s.point, how: `${nm(a.kind)} → ${nm(s.kind)}` });
+      }
+      return done();
+    }
+    if (t === 'diameter') {
+      if (!p.length && s.circle) { push({ id: nextId(), kind: 'diameter', c: s.circle, how: s.kind === 'centre' ? 'round edge, from its centre' : 'round edge' }); return done(); }
+      if (p.length < 2) return keep(s);
+      const c = circleFrom3(p[0].point, p[1].point, s.point);
+      if (!c) { alertToast('Those three points are in a line. Pick points spread around the curve.'); return done(); }
+      push({ id: nextId(), kind: 'diameter', c, how: 'through three points' });
+      return done();
+    }
+    if (t === 'angle') {
+      if (!p.length) return keep(s);
+      if (p[0].kind === 'face' && p.length === 1) {
+        if (s.kind !== 'face' || !s.normal) { alertToast('Click a second flat face, or Esc and start with three points.'); return; }
+        push({ id: nextId(), kind: 'angle', n1: p[0].normal!, n2: s.normal, a: p[0].point, b: s.point });
+        return done();
+      }
+      if (p.length < 2) return keep(s);
+      push({ id: nextId(), kind: 'corner', a: p[0].point, b: p[1].point, c: s.point });
+      return done();
+    }
+    if (t === 'area') {
+      if (s.tri < 0) return;
+      const r = scene.current!.flatFace(s.tri);
+      const last = measRef.current[measRef.current.length - 1];
+      if (shift && last?.kind === 'area') {
+        const have = new Set(last.tris);
+        if (r.tris.some((x) => have.has(x))) return; // that face is already in
+        setMeas((l) => l.map((m) => (m.id === last.id && m.kind === 'area' ? { ...m, tris: [...m.tris, ...r.tris], area: m.area + r.area, faces: m.faces + 1 } : m)));
+      } else push({ id: nextId(), kind: 'area', tris: r.tris, area: r.area, at: s.point, faces: 1 });
+    }
+  };
+
+  /** Area picks the face under the cursor, never a snapped corner or edge (whose triangle may
+   *  belong to the next face). Angle does too once its first pick was a face. */
+  const pickFor = (e: PointerEvent) => {
+    const t = toolRef.current;
+    const s = scene.current!.pick(e.clientX, e.clientY, e.altKey);
+    const faceMode = t === 'area' || (t === 'angle' && pending.current[0]?.kind === 'face');
+    if (!faceMode) return s;
+    const f = scene.current!.pick(e.clientX, e.clientY, true);
+    return f ? { ...f, kind: 'face' as const } : null;
+  };
+
+  // pointer: hover snaps every frame at most; a click is a press without a drag
+  useEffect(() => {
+    const el = stage.current;
+    if (phase !== 'loaded' || !el) return;
+    let raf = 0, last: PointerEvent | null = null, down: { x: number; y: number } | null = null;
+    const move = (e: PointerEvent) => {
+      last = e;
+      if (raf) return;
+      raf = requestAnimationFrame(() => { raf = 0; if (last && scene.current && !down) onHover(pickFor(last)); });
+    };
+    const pd = (e: PointerEvent) => { if (e.button === 0) down = { x: e.clientX, y: e.clientY }; };
+    const pu = (e: PointerEvent) => {
+      if (!down || e.button !== 0) return;
+      const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y) > 4;
+      down = null;
+      if (moved || !scene.current) return;
+      onClick(pickFor(e), e.shiftKey);
+      onHover(pickFor(e));
+    };
+    const leave = () => { scene.current?.setHover(null, pending.current.map((p) => p.point), null, ''); };
+    el.addEventListener('pointermove', move); el.addEventListener('pointerdown', pd); el.addEventListener('pointerup', pu); el.addEventListener('pointerleave', leave);
+    return () => { cancelAnimationFrame(raf); el.removeEventListener('pointermove', move); el.removeEventListener('pointerdown', pd); el.removeEventListener('pointerup', pu); el.removeEventListener('pointerleave', leave); };
+  }, [phase]);
+
+  const cancelPending = () => { pending.current = []; setPendingN(0); scene.current?.setHover(null, [], null, ''); };
+  useEffect(() => { cancelPending(); scene.current?.highlightFace(null); lastHover.current = { tri: -1, region: null, tris: null }; }, [tool]);
+
+  // keys: tools, Esc, Delete
+  useEffect(() => {
+    if (phase !== 'loaded') return;
+    const on = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement;
+      if (e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.closest('dialog')) return;
+      const k = e.key.toLowerCase();
+      const hit = TOOLS.find(([, , key]) => key.toLowerCase() === k);
+      if (hit) { setTool(hit[0]); e.preventDefault(); return; }
+      if (e.key === 'Escape') { if (pending.current.length) cancelPending(); else setSelected(null); }
+      if ((e.key === 'Delete' || e.key === 'Backspace') && selected) { setMeas((l) => l.filter((m) => m.id !== selected)); setSelected(null); e.preventDefault(); }
+    };
+    addEventListener('keydown', on);
+    return () => removeEventListener('keydown', on);
+  }, [phase, selected]);
+
+  // ---------- units ----------
+  const fileUnits = loaded?.model.fileUnit && !loaded.model.format.startsWith('glTF') ? unitsFor(loaded.model.fileUnit.unit) : null;
+  const chooseUnits = (u: Units) => {
+    setUnits(u);
+    setLastUnits(u);
+    const fromFile = !!fileUnits && sameUnits(u, fileUnits);
+    setSource(fromFile ? 'file' : 'choice');
+    if (recentId.current && loaded) updateRecent(recentId.current, { href: recentHref(fromFile ? null : u, loaded.model.fileUnit ? null : loaded.model.sourceUnit) });
+  };
+  const assumeUnit = (unit: LengthUnit) => {
+    if (!loaded || loaded.model.fileUnit || unit === loaded.model.sourceUnit) return;
+    const f = MM_PER[unit] / MM_PER[loaded.model.sourceUnit];
+    const model = reassumeUnit(loaded.model, unit);
+    const mesh: MeshData = { ...loaded.mesh, positions: model.positions, circles: loaded.mesh.circles.map((c) => ({ ...c, center: scaleV(c.center, f), radius: c.radius * f })) };
+    setMeas((l) => l.map((m) => scaleMeas(m, f)));
+    cancelPending();
+    setLoaded({ ...loaded, model, mesh });
+    if (recentId.current) updateRecent(recentId.current, { href: recentHref(source === 'choice' ? units : null, unit) });
+  };
+  const confirmAssumed = () => {
+    if (!loaded) return;
+    const ext = extOf(loaded.model.name);
+    if (banner?.remember) setPref(`cad.assume.${ext}`, loaded.model.sourceUnit);
+    setBanner(null);
+  };
+
+  // ---------- actions ----------
+  const copyText = () => {
+    if (!loaded || !size) return;
+    const m = loaded.model;
+    const lines = [
+      `${m.name}`,
+      `Size ${formatSize(size, units)} (X × Y × Z)`,
+      `Volume ${m.stats.volume === null ? 'not closed' : formatVolume(m.stats.volume, units)}`,
+      `Surface area ${formatArea(m.stats.area, units)}`,
+      ...described.map((d) => `${d.m.id} ${d.kind} ${d.value} (${d.detail})`),
+    ];
+    navigator.clipboard?.writeText(lines.join('\n')).then(() => alertToast('Copied as text'), () => alertToast('Copying was blocked by the browser'));
+  };
+  const downloadStl = () => {
+    if (!loaded) return;
+    const bytes = toBinarySTL({ positions: loaded.model.positions, indices: loaded.model.indices }, `${loaded.model.name} in mm, from 3D Toolset`);
+    const stem = loaded.model.name.replace(/\.[^.]+$/, '');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'model/stl' }));
+    a.download = `${downloadName(SLUG, [['file', stem], ['units', 'mm']])}.stl`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
+
+  // ---------- render ----------
+  const accepts = toolBySlug(SLUG)?.accepts ?? [];
+  const input = (
+    <input ref={fileInput} type="file" hidden accept={accepts.join(',')}
+      onChange={(e) => { const f = e.currentTarget.files?.[0]; e.currentTarget.value = ''; if (f) load({ file: f }); }} />
+  );
+  const dropHandlers = {
+    onDragOver: (e: DragEvent) => { e.preventDefault(); setOver(true); },
+    onDragLeave: () => setOver(false),
+    onDrop: () => setOver(false),
+  };
+
+  if (phase !== 'loaded' || !loaded) {
+    return (
+      <div class="preview cv-empty" {...dropHandlers}>
+        <div class="drop">
+          {phase === 'loading' ? (
+            <div class="progress" role="status">
+              <div class="row" style="justify-content: space-between"><b>{step}</b></div>
+              <div class="track"><div style="width: 60%" /></div>
+              <div class="hint">Read in this browser; the file isn't uploaded.</div>
+            </div>
+          ) : (
+            <div class={`dropzone${over ? ' over' : ''}`}>
+              <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 20 7.5v9L12 21 4 16.5v-9z" /><path d="M4 7.5 12 12l8-4.5M12 12v9" /></svg>
+              <h1>Drop a 3D model here</h1>
+              <p class="muted" style="margin: 0">View it, turn it around and measure it. The file is read in this browser and never uploaded.</p>
+              {error && (
+                <div class="card-error" role="alert" style="text-align: left; width: 100%">
+                  <div class="t">{error.name} can't be opened.</div>
+                  <div style="color: #F2C4C4; font-size: 13px; line-height: 1.5">{error.message}</div>
+                </div>
+              )}
+              <div class="row" style="justify-content: center">
+                <button type="button" class="btn primary" onClick={openPicker}><IconDownload />Choose file</button>
+                <button type="button" class="btn" onClick={() => load({ sample: true })}>Sample part</button>
+              </div>
+              <div class="cv-formats">
+                <div><b>Opens now</b><span class="mono">{accepts.join('  ')}</span></div>
+                <div><b>Coming next</b><span class="mono">.step .stp .igs .iges · .dxf .dwg .svg .pdf · .sldprt · .gcode</span></div>
+              </div>
+              <p class="hint" style="margin: 0">STL, OBJ and PLY don't store units: you confirm them once. 3MF and glTF do. DWF and DWFx aren't supported.</p>
+            </div>
+          )}
+        </div>
+        {input}
+      </div>
+    );
+  }
+
+  const m = loaded.model;
+  const st = m.stats;
+  const sysList = units.system === 'metric' ? METRIC_UNITS : IMPERIAL_UNITS;
+  const precList = units.system === 'metric' ? METRIC_PRECISIONS : IMPERIAL_PRECISIONS;
+  const pickSystem = (sys: 'metric' | 'imperial') => { if (sys !== units.system) chooseUnits(sys === 'metric' ? (fileUnits?.system === 'metric' ? fileUnits : unitsFor('mm')) : (fileUnits?.system === 'imperial' ? fileUnits : unitsFor('in'))); };
+  const curTool = TOOLS.find((t) => t[0] === tool)!;
+  const pendingHint = tool === 'distance' && pendingN === 1 ? 'Now click the second point.'
+    : tool === 'diameter' && pendingN ? `Point ${pendingN + 1} of 3 on the curve.`
+    : tool === 'angle' && pendingN ? (pending.current[0]?.kind === 'face' ? 'Now click the second flat face.' : `Point ${pendingN + 1} of 3.`) : null;
+  const fileLine = [
+    m.format, loaded.file ? kb(loaded.file.size) : 'made here', ...m.notes,
+    m.fileUnit ? `file units ${m.fileUnit.unit}` : `no units in the file, read as ${m.sourceUnit}`,
+  ].join(' · ');
+  const raw = size ? size.map((v) => v / MM_PER[m.sourceUnit]) : [0, 0, 0];
+  const guess = suggestUnit(Math.max(...raw));
+
+  return (
+    <div class="cv">
+      <aside class="cv-side" aria-label="File, units, size and measurements">
+        <section>
+          <div class="row" style="flex-wrap: nowrap">
+            <div class="mono cv-name">{m.name}</div>
+            <span class="cv-badge">{st.triangles ? 'Mesh' : 'Point cloud'}</span>
+          </div>
+          <div class="hint">{fileLine}</div>
+          <div class="row">
+            <button type="button" class="btn small" onClick={openPicker}>Open another</button>
+            {st.triangles > 0 && <button type="button" class="btn small" onClick={downloadStl} title="Binary STL in millimetres">Download STL</button>}
+          </div>
+        </section>
+
+        <section>
+          <div class="cv-head"><h2 id="units-label">Units</h2>
+            <span class={`cv-src ${source}`}>{source === 'file' ? 'from the file' : source === 'choice' ? 'your choice' : 'your last choice'}</span></div>
+          <div class="seg" role="radiogroup" aria-labelledby="units-label" style="grid-template-columns: 1fr 1fr">
+            {(['metric', 'imperial'] as const).map((s) => <button key={s} type="button" role="radio" aria-checked={units.system === s} onClick={() => pickSystem(s)}>{s === 'metric' ? 'Metric' : 'Imperial'}</button>)}
+          </div>
+          <div class="cv-chips"><span>Length</span><div class="chips">
+            {sysList.map((u) => <button key={u} type="button" class="chip-btn" aria-pressed={units.unit === u}
+              onClick={() => chooseUnits(normalizeUnits({ unit: u, precision: u === 'ft' && !units.precision.includes('/') ? '1/16' : units.precision }))}>{UNIT_LABELS[u]}</button>)}
+          </div></div>
+          <div class="cv-chips"><span>Precision</span><div class="chips">
+            {precList.map((p) => <button key={p} type="button" class="chip-btn" aria-pressed={units.precision === p} onClick={() => chooseUnits({ ...units, precision: p })}>{p}</button>)}
+          </div></div>
+          {fileUnits && !sameUnits(units, fileUnits) ? (
+            <div class="row cv-note" style="flex-wrap: nowrap; justify-content: space-between">
+              <span>For this file only. Also your new default for files that don't state units, in every tool.</span>
+              <button type="button" class="btn small" onClick={() => chooseUnits(fileUnits)}>Use file's {fileUnits.unit}</button>
+            </div>
+          ) : fileUnits ? (
+            <div class="cv-note">This {m.format} file is in {UNIT_NAMES[fileUnits.unit].toLowerCase()}, so it opened in {fileUnits.unit}. A change here applies to this file and becomes your default for files that don't state units.</div>
+          ) : (
+            <div class="cv-note">{m.fileUnit ? `${m.format} is in metres by its standard; shown in your last choice.` : 'Shown in your last choice. A change here is kept with this file in Recent and becomes your default in every tool.'}</div>
+          )}
+        </section>
+
+        {size && (
+          <section>
+            <div class="cv-head"><h2>Size</h2><button type="button" class="btn small" onClick={copyText}>Copy</button></div>
+            <div class="cv-size">
+              {(['X', 'Y', 'Z'] as const).map((ax, i) => <div key={ax}><span class={`ax ${ax.toLowerCase()}`}>{ax}</span><b class="mono">{formatNumber(size[i], units)}</b></div>)}
+            </div>
+            <div class="hint">{UNIT_NAMES[units.unit]} · bounding box, aligned to the file's axes</div>
+            <dl class="stats">
+              <dt>Volume</dt><dd>{st.volume === null ? <span class="muted" title="Some edges belong to only one triangle, so the inside isn't closed off.">not closed</span> : formatVolume(st.volume, units)}</dd>
+              <dt>Surface area</dt><dd>{formatArea(st.area, units)}</dd>
+              <dt>Triangles</dt><dd>{st.triangles.toLocaleString('en-GB')}</dd>
+            </dl>
+            {st.flipped && <div class="hint" style="color: var(--amber)">The faces point inwards (inside out). Sizes are right; some slicers will complain.</div>}
+          </section>
+        )}
+
+        <section class="cv-meas">
+          <div class="cv-head"><h2>Measurements</h2>{meas.length > 0 && <button type="button" class="btn small ghost" onClick={() => { setMeas([]); setSelected(null); }}>Clear all</button>}</div>
+          {meas.length ? (
+            <ul>
+              {described.map((d) => (
+                <li key={d.m.id} class={d.m.id === selected ? 'sel' : ''}>
+                  <button type="button" class="cv-id mono" aria-pressed={d.m.id === selected} onClick={() => setSelected(d.m.id === selected ? null : d.m.id)}>{d.m.id}</button>
+                  <span class="cv-mtext">
+                    <span class="row" style="justify-content: space-between; flex-wrap: nowrap"><span class="muted">{d.kind}</span><b class="mono">{d.value}</b></span>
+                    <span class="mono hint">{d.detail}</span>
+                  </span>
+                  <button type="button" class="cv-del" aria-label={`Delete ${d.m.id}`} onClick={() => { setMeas((l) => l.filter((x) => x.id !== d.m.id)); if (selected === d.m.id) setSelected(null); }}>
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : <p class="note" style="margin: 0">No measurements yet. Pick Distance (M) and click two points on the part.</p>}
+          <div class="drawer-note">Measurements are kept while the file is open and copied with Copy. Changing units re-labels them; nothing is re-measured.</div>
+        </section>
+        {input}
+      </aside>
+
+      <main class="preview cv-stage" aria-label="3D view" {...dropHandlers}>
+        <div class="stage3d" ref={stage} />
+        <div class="cv-overlay" ref={overlay} />
+        <div class="toolbar cv-toolbar">
+          <div class="mode floating" role="toolbar" aria-label="Camera">
+            {(['iso', 'top', 'front', 'right'] as ViewName[]).map((v) => (
+              <button key={v} type="button" aria-pressed={view === v} class={view === v ? 'on' : ''} onClick={() => scene.current?.vp.fit(v)}>{v[0].toUpperCase() + v.slice(1)}</button>
+            ))}
+            <button type="button" aria-label="Fit to view" title="Fit (F)" onClick={() => scene.current?.vp.fit(view ?? 'iso')}>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" /></svg>
+            </button>
+          </div>
+          <div class="mode floating" role="toolbar" aria-label="Measure">
+            {TOOLS.map(([id, label, key, tip]) => (
+              <button key={id} type="button" aria-pressed={tool === id} class={tool === id ? 'tool on' : 'tool'} title={tip} onClick={() => setTool(id)}>
+                <span>{label}</span><kbd>{key}</kbd>
+              </button>
+            ))}
+          </div>
+          <div class="spacer" />
+          <div class="mode floating" role="toolbar" aria-label="Display">
+            <button type="button" aria-pressed={sizeBox} class={sizeBox ? 'on' : ''} onClick={() => setSizeBox(!sizeBox)}>Size box</button>
+            {st.triangles > 0 && <button type="button" aria-pressed={edges} class={edges ? 'on' : ''} onClick={() => setEdges(!edges)}>Edges</button>}
+          </div>
+        </div>
+
+        {banner && !m.fileUnit && size && (
+          <div class="cv-banner card-warn" role="region" aria-label="Units of this file">
+            <div class="t">This file doesn't say what its units are.</div>
+            <div class="x">{guess === 'in'
+              ? `Read as millimetres it would be only ${formatLength(Math.max(...raw), unitsFor('mm'))} across, so it was probably exported in inches.`
+              : 'Most STL, OBJ and PLY files are in millimetres. Pick what the numbers in the file mean; sizes are then shown in the units on the left.'}</div>
+            <div class="cv-guesses" role="radiogroup" aria-label="Units of this file">
+              {(['mm', 'in', 'cm'] as LengthUnit[]).map((u) => (
+                <button key={u} type="button" role="radio" aria-checked={m.sourceUnit === u} onClick={() => assumeUnit(u)}>
+                  <span class="row" style="justify-content: space-between"><span>{UNIT_NAMES[u]}</span>{u === guess && <span class="tag">Suggested</span>}</span>
+                  <span class="mono small muted">{formatSize(raw.map((v) => v * MM_PER[u]), units)}</span>
+                </button>
+              ))}
+            </div>
+            <div class="row" style="justify-content: space-between">
+              <label class="row small" style="gap: 6px"><input type="checkbox" checked={banner.remember} onChange={(e) => setBanner({ remember: e.currentTarget.checked })} />
+                Remember for {m.format} files without units on this device</label>
+              <button type="button" class="btn small primary" onClick={confirmAssumed}>Use {UNIT_NAMES[m.sourceUnit].toLowerCase()}</button>
+            </div>
+          </div>
+        )}
+
+        <div class="cv-bottom">
+          <div class="cv-hint floating" role="status">
+            <div><b>{curTool[1]}</b> <span class="muted">{pendingHint ?? curTool[3]}</span></div>
+            {tool !== 'select' && st.triangles > 0 && (
+              <div class="chips muted">Snaps to <span class="chip">Corner</span><span class="chip">Edge</span><span class="chip">Circle centre</span><span class="chip">Face</span>
+                <span>· hold Alt to place freely · Esc cancels</span></div>
+            )}
+            {!m.fileUnit && !banner && (
+              <div class="small muted">File units: {UNIT_NAMES[m.sourceUnit].toLowerCase()} (remembered). <button type="button" class="linkish" onClick={() => setBanner({ remember: true })}>Change</button></div>
+            )}
+          </div>
+          <div class="spacer" />
+          <svg ref={axes} class="cv-axes" width="64" height="64" viewBox="-32 -32 64 64" role="img" aria-label="Axes">
+            <line x1="0" y1="0" x2="20" y2="10" stroke="#FF7A7A" stroke-width="2" />
+            <line x1="0" y1="0" x2="-20" y2="10" stroke="#7FD88F" stroke-width="2" />
+            <line x1="0" y1="0" x2="0" y2="-22" stroke="#7FB2FF" stroke-width="2" />
+            <text fill="#FF7A7A" font-size="11">X</text><text fill="#7FD88F" font-size="11">Y</text><text fill="#7FB2FF" font-size="11">Z</text>
+          </svg>
+        </div>
+      </main>
+    </div>
+  );
+}
