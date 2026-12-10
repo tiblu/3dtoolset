@@ -73,6 +73,15 @@ Pushing to `main` (or `master`) runs `.github/workflows/pages.yml`: fixture chec
 check, tests, build, then deploys `dist/` to GitHub Pages. In the repository settings, set
 **Pages → Source** to **GitHub Actions** once.
 
+## Licence
+
+3D Toolset is free software under the [GNU General Public License v3.0 or later](LICENSE)
+(GPL-3.0-or-later). Versions up to commit 50942b0 were released under MIT.
+
+GPL-3 was chosen so the CAD Viewer can read DWG files with LibreDWG (GPL-3.0-or-later).
+Files the tools produce (STL, 3MF, STEP, JSON, SVG) are your own and are not covered by
+this licence.
+
 ## Licences of bundled components
 
 three.js, Preact, fflate, manifold-3d and replicad are MIT/Apache-2.0. The STEP export uses

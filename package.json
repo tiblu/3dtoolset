@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "description": "Tools for 3D modelling and 3D printing that run in the browser, with command-line twins for scripts and AI agents.",
   "type": "module",
-  "license": "MIT",
+  "license": "GPL-3.0-or-later",
   "private": true,
   "bin": {
     "3dtoolset": "dist-cli/3dtoolset.mjs"
