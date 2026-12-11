@@ -20,7 +20,8 @@ import { summarize, formatDuration } from '../core/gcode/summary.ts';
 import { layerSvg } from '../core/gcode/render.ts';
 import { sampleGcode } from '../core/gcode/sample.ts';
 import { unzipGcode3mf } from '../core/gcode/archive.ts';
-import { drawingInfo, isDrawing, loadDrawing, loadModel, modelInfo, needsDwgKernel, needsKernel } from '../core/cad/info.ts';
+import { drawingInfo, isDrawing, loadDrawingFile, loadModel, modelInfo, needsDwgKernel, needsKernel, setPdfScale } from '../core/cad/info.ts';
+import type { PdfjsLike } from '../core/cad/pdf.ts';
 import type { LibreDwgLike } from '../core/cad/dwg.ts';
 import type { OcctModule } from '../core/cad/brep.ts';
 import { ReadError } from '../core/cad/readers.ts';
@@ -102,7 +103,8 @@ Examples:
 const CAD_HELP = `npx 3dtoolset cad-viewer info FILE [options]
 
 Size, surface area and volume of a 3D file: STEP, IGES, BREP, STL, 3MF, OBJ, PLY,
-glTF / GLB. For a 2D drawing (DXF, DWG): its units, extents, layers and what it holds.
+glTF / GLB. For a 2D drawing (DXF, DWG, SVG, PDF): its units, extents, layers and what
+it holds.
 
 Options:
   --units U         show numbers in mm, cm, m, in or ft (ft prints feet + inches,
@@ -111,6 +113,8 @@ Options:
   --file-units U    what the numbers in a file without units mean (STL, OBJ, PLY, and
                     DXF/DWG without $INSUNITS). Default mm (inches for an imperial
                     drawing). Files that state units (STEP, IGES, 3MF, glTF) ignore it.
+  --page N          PDF: the page to read (default 1)
+  --scale 1:N       PDF: the drawing scale, so sizes are real, not on paper
   --json            the result as JSON, numbers in --units and in mm
   -h, --help
 
@@ -118,7 +122,8 @@ Examples:
   npx 3dtoolset cad-viewer info bracket.stl
   npx 3dtoolset cad-viewer info part.step --units in --json
   npx 3dtoolset cad-viewer info old-part.stl --file-units in --units mm
-  npx 3dtoolset cad-viewer info plate.dwg --json`;
+  npx 3dtoolset cad-viewer info plate.dwg --json
+  npx 3dtoolset cad-viewer info drawing.pdf --page 2 --scale 1:5`;
 
 function parse<O extends NonNullable<Parameters<typeof parseArgs>[0]>['options']>(argv: string[], options: O) {
   try {
@@ -327,7 +332,7 @@ function unitArg(v: unknown, flag: string): LengthUnit | undefined {
 
 async function cadViewer(argv: string[]): Promise<number> {
   const { values, positionals } = parse(argv, {
-    units: { type: 'string' }, precision: { type: 'string' }, 'file-units': { type: 'string' },
+    units: { type: 'string' }, precision: { type: 'string' }, 'file-units': { type: 'string' }, page: { type: 'string' }, scale: { type: 'string' },
     json: { type: 'boolean' }, help: { type: 'boolean', short: 'h' },
   });
   if (values.help || !positionals.length) { out(CAD_HELP); return values.help ? EXIT_OK : EXIT_INPUT; }
@@ -338,7 +343,7 @@ async function cadViewer(argv: string[]): Promise<number> {
   const assume = unitArg(values['file-units'], '--file-units') ?? 'mm';
   let data: Uint8Array;
   try { data = new Uint8Array(readFileSync(file)); } catch (e) { throw new CliError(`Can't read ${file}: ${(e as Error).message}`); }
-  if (isDrawing(file)) return cadDrawing(file, data, shown, values['file-units'] ? assume : undefined, values.precision as Precision | undefined, !!values.json);
+  if (isDrawing(file)) return cadDrawing(file, data, shown, values['file-units'] ? assume : undefined, values.precision as Precision | undefined, !!values.json, values.page as string | undefined, values.scale as string | undefined);
   let model;
   try { model = loadModel(basename(file), data, assume, needsKernel(file) ? await loadOcct() : undefined); } catch (e) {
     const msg = `${basename(file)}: ${(e as Error).message}`;
@@ -368,9 +373,29 @@ async function loadLibreDwg(): Promise<LibreDwgLike> {
   return LibreDwg.create(join(dir, 'wasm')) as unknown as LibreDwgLike;
 }
 
-async function cadDrawing(file: string, data: Uint8Array, shown: LengthUnit | undefined, assume: LengthUnit | undefined, precision: Precision | undefined, json: boolean): Promise<number> {
+async function loadPdfjs(): Promise<PdfjsLike> {
+  const [lib, wk] = await Promise.all([import('pdfjs-dist/legacy/build/pdf.mjs'), import('pdfjs-dist/legacy/build/pdf.worker.mjs')]);
+  (globalThis as { pdfjsWorker?: unknown }).pdfjsWorker = wk;
+  return lib as unknown as PdfjsLike;
+}
+
+async function cadDrawing(file: string, data: Uint8Array, shown: LengthUnit | undefined, assume: LengthUnit | undefined, precision: Precision | undefined, json: boolean, page?: string, scale?: string): Promise<number> {
+  const pageNo = page === undefined ? 1 : Number(page);
+  if (!Number.isInteger(pageNo) || pageNo < 1) throw new CliError('--page wants a page number: 1, 2, …');
+  let ratio: number | null = null;
+  if (scale !== undefined) {
+    const m = /^\s*(\d+(?:\.\d+)?)\s*:\s*(\d+(?:\.\d+)?)\s*$/.exec(scale);
+    if (!m || !(Number(m[1]) > 0 && Number(m[2]) > 0)) throw new CliError('--scale wants a drawing scale like 1:2, 1:10 or 2:1');
+    ratio = Number(m[2]) / Number(m[1]);
+  }
   let l;
-  try { l = loadDrawing(basename(file), data, assume, needsDwgKernel(file) ? await loadLibreDwg() : undefined); } catch (e) {
+  try {
+    const isPdf = extname(file).toLowerCase() === '.pdf';
+    l = await loadDrawingFile(basename(file), data, { assume, dwg: needsDwgKernel(file) ? await loadLibreDwg() : undefined, pdfjs: isPdf ? await loadPdfjs() : undefined, page: pageNo });
+    if (l.pdf && pageNo > l.pdf.pages) throw new CliError(`${basename(file)} has ${l.pdf.pages} page${l.pdf.pages > 1 ? 's' : ''}.`);
+    if (ratio !== null) { if (!l.pdf) throw new CliError('--scale is for PDF drawings.'); l = setPdfScale(l, ratio); }
+  } catch (e) {
+    if (e instanceof CliError) throw e;
     const msg = `${basename(file)}: ${(e as Error).message}`;
     if (!(e instanceof ReadError)) throw e;
     if (json) out(JSON.stringify({ tool: 'cad-viewer', ok: false, error: { message: msg } }, null, 2)); else err(msg);
@@ -381,10 +406,11 @@ async function cadDrawing(file: string, data: Uint8Array, shown: LengthUnit | un
   if (precision !== undefined && units.precision !== precision) throw new CliError(`--precision ${precision} doesn't fit ${units.unit}. Metric: 0.1, 0.01, 0.001. Inches: 0.01, 0.001, 1/16, 1/32, 1/64`);
   const info = drawingInfo(l, units);
   if (json) { out(JSON.stringify({ tool: 'cad-viewer', ok: true, ...info }, null, 2)); return EXIT_OK; }
-  out(`${info.file} (${info.format}${info.version ? ' ' + info.version : ''}, 2D drawing)`);
+  out(`${info.file} (${info.format}${info.version ? ' ' + info.version : ''}, 2D drawing${info.pdf ? `, page ${info.pdf.page} of ${info.pdf.pages}${info.pdf.paper ? ', ' + info.pdf.paper : ''}` : ''})`);
+  if (info.pdf) out(`  scale    ${info.pdf.scale ? `1:${+info.pdf.scale.toFixed(4)}, sizes below are real` : `not set, sizes below are on paper${info.pdf.titleBlockScale ? ` (the title block says ${info.pdf.titleBlockScale}; add --scale ${info.pdf.titleBlockScale})` : ' (add --scale 1:N)'}`}`);
   out(`  units in the file: ${info.units.file ? `${info.units.file.unit} (${info.units.file.source})` : `none, read as ${info.units.assumed}`}`);
   out(`  extents  ${info.text.size ?? 'empty'} (visible, plotted layers)`);
-  out(`  layers   ${info.layers.map((x) => `${x.name} ${x.shapes}${x.on ? '' : ' (off)'}${x.plotted ? '' : ' (not plotted)'}`).join(', ')}`);
+  out(`  layers   ${info.layers.map((x) => `${x.name} ${x.shapes || `${x.texts} texts`}${x.on ? '' : ' (off)'}${x.plotted ? '' : ' (not plotted)'}`).join(', ')}`);
   out(`  shapes   ${Object.entries(info.shapes).map(([k, n]) => `${n} ${k}`).join(', ')}${info.texts ? `, ${info.texts} texts` : ''}`);
   const sk = Object.entries(info.skipped);
   if (sk.length) out(`  not drawn ${sk.map(([k, n]) => `${n} ${k}`).join(', ')}`);

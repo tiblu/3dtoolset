@@ -4,7 +4,9 @@
  * round edges and face neighbours that measuring snaps to. STEP and IGES first load the
  * OpenCascade import kernel (occt-import-js, 7.6 MB, once; the service worker keeps it).
  */
-import { isDrawing, loadDrawing, loadModel, needsDwgKernel, needsKernel } from '../../core/cad/info.ts';
+import { isDrawing, loadDrawingFile, loadModel, needsDwgKernel, needsKernel } from '../../core/cad/info.ts';
+import type { PdfjsLike } from '../../core/cad/pdf.ts';
+import { extOf } from '../../core/cad/readers.ts';
 import type { LibreDwgLike } from '../../core/cad/dwg.ts';
 import { measureData } from '../../core/cad/measure.ts';
 import { ReadError } from '../../core/cad/readers.ts';
@@ -74,7 +76,19 @@ function loadLibreDwg(): Promise<LibreDwgLike> {
   return libredwg;
 }
 
-self.onmessage = async (e: MessageEvent<{ file?: File; sample?: boolean; assume: LengthUnit; assume2d?: LengthUnit }>) => {
+let pdfjs: Promise<PdfjsLike> | null = null;
+/** pdf.js (Apache-2.0), for PDF only; its own worker code runs here, in this worker. */
+function loadPdfjs(): Promise<PdfjsLike> {
+  pdfjs ??= (async () => {
+    const [lib, wk] = await Promise.all([import('pdfjs-dist'), import('pdfjs-dist/build/pdf.worker.mjs')]);
+    (globalThis as { pdfjsWorker?: unknown }).pdfjsWorker = wk;
+    return lib as unknown as PdfjsLike;
+  })();
+  pdfjs.catch(() => { pdfjs = null; });
+  return pdfjs;
+}
+
+self.onmessage = async (e: MessageEvent<{ file?: File; sample?: boolean; assume: LengthUnit; assume2d?: LengthUnit; page?: number }>) => {
   try {
     let name: string, bytes: Uint8Array;
     if (e.data.sample) {
@@ -93,9 +107,11 @@ self.onmessage = async (e: MessageEvent<{ file?: File; sample?: boolean; assume:
       bytes = new Uint8Array(await f.arrayBuffer());
     }
     if (isDrawing(name)) {
-      const lib = needsDwgKernel(name) ? await loadLibreDwg() : undefined;
-      post({ type: 'progress', step: 'Reading the drawing' });
-      post({ type: 'done2d', drawing: loadDrawing(name, bytes, e.data.assume2d, lib) });
+      const isPdf = extOf(name) === 'pdf';
+      if (isPdf) post({ type: 'progress', step: 'Loading the PDF reader' });
+      const [dwg, pdf] = await Promise.all([needsDwgKernel(name) ? loadLibreDwg() : undefined, isPdf ? loadPdfjs() : undefined]);
+      post({ type: 'progress', step: isPdf ? `Reading page ${e.data.page ?? 1}` : 'Reading the drawing' });
+      post({ type: 'done2d', drawing: await loadDrawingFile(name, bytes, { assume: e.data.assume2d, dwg, pdfjs: pdf, page: e.data.page }) });
       return;
     }
     const occt = needsKernel(name) ? await loadKernel() : undefined;

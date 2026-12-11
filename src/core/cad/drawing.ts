@@ -30,6 +30,8 @@ export type RawEnt = RawBase & (
   | { t: 'ellipse'; c: P2; major: P2; ratio: number; p0: number; p1: number }
   | { t: 'spline'; degree: number; knots: number[]; ctrl: P2[]; weights?: number[]; fit: P2[]; closed: boolean }
   | { t: 'point'; p: P2 }
+  /** points along a curve (SVG and PDF curves that aren't arcs) */
+  | { t: 'curve'; v: P2[]; closed: boolean }
   /** halign 0 left, 1 centre, 2 right; valign 0 baseline, 1 bottom, 2 middle, 3 top */
   | { t: 'text'; p: P2; h: number; rot: number; text: string; halign: number; valign: number }
   | { t: 'insert'; name: string; p: P2; sx: number; sy: number; rot: number; cols: number; rows: number; dx: number; dy: number; attribs: RawEnt[] }
@@ -38,7 +40,7 @@ export type RawEnt = RawBase & (
 );
 export interface RawLayer { name: string; color: number; rgb?: number; off: boolean; frozen: boolean; plot: boolean; linetype: string }
 export interface RawDoc {
-  format: 'DXF' | 'DWG';
+  format: DrawingFormat;
   version: string;
   /** $INSUNITS; null when the file has none */
   insunits: number | null;
@@ -50,8 +52,13 @@ export interface RawDoc {
   ents: RawEnt[];
   /** read, but not completely */
   warning?: string;
+  /** how the units are known, when not from $INSUNITS (SVG, PDF) */
+  unitSource?: string;
+  /** the units are a convention (SVG pixels), not the author's choice */
+  unitConvention?: boolean;
 }
 
+export type DrawingFormat = 'DXF' | 'DWG' | 'SVG' | 'PDF';
 export type ShapeKind = 'line' | 'arc' | 'circle' | 'poly' | 'curve' | 'point' | 'solid';
 export interface Shape {
   layer: number;
@@ -74,7 +81,7 @@ export interface Shape {
 export interface Text2D { layer: number; color: number; x: number; y: number; h: number; rot: number; text: string; halign: number; valign: number }
 export interface Layer2D { name: string; color: number; on: boolean; plot: boolean; shapes: number; linetype: string }
 export interface Drawing2D {
-  format: 'DXF' | 'DWG';
+  format: DrawingFormat;
   version: string;
   layers: Layer2D[];
   shapes: Shape[];
@@ -86,6 +93,7 @@ export interface Drawing2D {
   skipped: Record<string, number>;
   paperEntities: number;
   warning?: string;
+  unitConvention?: boolean;
 }
 
 // ---------- colours ----------
@@ -291,6 +299,7 @@ export function buildDrawing(raw: RawDoc): Drawing2D {
         break;
       }
       case 'point': push('point', [e.p], null, false); break;
+      case 'curve': if (e.v.length >= 2) push('curve', e.v, null, e.closed); break;
       case 'solid': if (e.v.length >= 3) push('solid', e.v, null, true); break;
       case 'text': {
         if (!e.text.trim()) break;
@@ -329,8 +338,8 @@ export function buildDrawing(raw: RawDoc): Drawing2D {
   const u = insunitsUnit(raw.insunits);
   return {
     format: raw.format, version: raw.version, layers, shapes, texts,
-    fileUnit: u ? { unit: u.unit, scale: u.scale, source: `$INSUNITS ${raw.insunits}: ${u.name}` } : null,
-    insunits: raw.insunits, measurement: raw.measurement, skipped, paperEntities, warning: raw.warning,
+    fileUnit: u ? { unit: u.unit, scale: u.scale, source: raw.unitSource ?? `$INSUNITS ${raw.insunits}: ${u.name}` } : null,
+    insunits: raw.insunits, measurement: raw.measurement, skipped, paperEntities, warning: raw.warning, unitConvention: raw.unitConvention,
   };
 }
 

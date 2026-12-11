@@ -88,4 +88,5 @@ three.js, three-mesh-bvh, Preact, fflate, manifold-3d and replicad are MIT/Apach
 `replicad-opencascadejs` (OpenCascade), which is LGPL-2.1; the CAD Viewer reads STEP and IGES
 with `occt-import-js` (OpenCascade), also LGPL-2.1. Both are loaded unmodified as separate
 WebAssembly files. DWG drawings are read with LibreDWG through `@mlightcad/libredwg-web`
-(GPL-3.0), which is why the whole project is GPL-3.0-or-later.
+(GPL-3.0), which is why the whole project is GPL-3.0-or-later. PDF drawings are read with
+Mozilla's pdf.js (`pdfjs-dist`, Apache-2.0).

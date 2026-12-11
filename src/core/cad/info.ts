@@ -10,6 +10,8 @@ import { readBrep, type OcctModule } from './brep.ts';
 import { buildDrawing, extents, scaleDrawing, type Drawing2D } from './drawing.ts';
 import { readDxf } from './dxf.ts';
 import { readDwg, type LibreDwgLike } from './dwg.ts';
+import { readSvg } from './svg.ts';
+import { paperName, readPdf, type PdfjsLike } from './pdf.ts';
 
 export interface LoadedModel {
   name: string;
@@ -114,8 +116,10 @@ export interface LoadedDrawing {
   drawing: Drawing2D;
   /** what the file's numbers were taken to be in */
   sourceUnit: LengthUnit;
-  /** mm per drawing unit used */
+  /** mm per drawing unit used; for PDF, the drawing scale (real ÷ paper) */
   scale: number;
+  /** PDF: the page and its drawing scale (null: not set, sizes are on paper) */
+  pdf?: { pages: number; page: number; size: [number, number]; paper: string | null; titleScale: number | null; titleScaleText: string | null; images: number; scale: number | null };
 }
 
 export const isDrawing = (name: string) => { try { return formatOf(name).kind === 'drawing'; } catch { return false; } };
@@ -130,6 +134,8 @@ export function loadDrawing(name: string, data: Uint8Array, assumeUnit?: LengthU
   if (f.kind !== 'drawing') throw new ReadError(`${f.label} isn't a 2D drawing.`);
   let raw;
   if (f.ext === 'dxf') raw = readDxf(data);
+  else if (f.ext === 'svg') raw = readSvg(data);
+  else if (f.ext === 'pdf') throw new ReadError('PDF files are read with loadDrawingFile.');
   else if (f.ext === 'dwg') {
     if (!dwg) throw new ReadError('DWG files need LibreDWG, which isn\'t loaded.');
     raw = readDwg(dwg, data);
@@ -139,6 +145,36 @@ export function loadDrawing(name: string, data: Uint8Array, assumeUnit?: LengthU
   const scale = drawing.fileUnit ? drawing.fileUnit.scale : MM_PER[sourceUnit];
   scaleDrawing(drawing, scale);
   return { name, drawing, sourceUnit, scale };
+}
+
+/** Any drawing, PDF included (pdf.js is asynchronous). `page` counts from 1. */
+export async function loadDrawingFile(name: string, data: Uint8Array, o: { assume?: LengthUnit; dwg?: LibreDwgLike; pdfjs?: PdfjsLike; page?: number } = {}): Promise<LoadedDrawing> {
+  if (extOf(name) !== 'pdf') return loadDrawing(name, data, o.assume, o.dwg);
+  if (!o.pdfjs) throw new ReadError('PDF files need pdf.js, which isn\'t loaded.');
+  const p = await readPdf(o.pdfjs, data, o.page ?? 1);
+  const drawing = buildDrawing(p.raw);
+  if (p.images && !drawing.shapes.length) drawing.warning = 'This page is a scanned image, with no lines to measure. Only vector PDFs (exported from CAD) can be measured.';
+  else if (p.images) drawing.warning = `${p.images} image${p.images > 1 ? 's' : ''} on this page not shown.`;
+  return { name, drawing, sourceUnit: 'mm', scale: 1, pdf: { pages: p.pages, page: p.page, size: p.size, paper: paperName(...p.size), titleScale: p.titleScale, titleScaleText: p.titleScaleText, images: p.images, scale: null } };
+}
+
+/** A PDF page at a drawing scale (real ÷ paper; null: back to sizes on paper): a rescaled copy. */
+export function setPdfScale(l: LoadedDrawing, s: number | null): LoadedDrawing {
+  if (!l.pdf) return l;
+  const f = (s ?? 1) / l.scale;
+  return { ...rescaled(l, f), scale: s ?? 1, pdf: { ...l.pdf, scale: s } };
+}
+
+function rescaled(l: LoadedDrawing, f: number): LoadedDrawing {
+  if (f === 1) return l;
+  const d = l.drawing;
+  const drawing: Drawing2D = {
+    ...d,
+    shapes: d.shapes.map((s) => { const v = s.v.slice(); return { ...s, v, b: s.b, pts: s.pts === s.v ? v : s.pts.slice(), circle: s.circle && { ...s.circle } }; }),
+    texts: d.texts.map((x) => ({ ...x })),
+  };
+  scaleDrawing(drawing, f);
+  return { ...l, drawing };
 }
 
 /** The JSON the command line prints for a drawing. */
@@ -158,11 +194,12 @@ export function drawingInfo(l: LoadedDrawing, units: Units) {
       file: d.fileUnit ? { unit: d.fileUnit.unit, source: d.fileUnit.source } : null,
       assumed: d.fileUnit ? null : l.sourceUnit,
     },
-    layers: d.layers.filter((x) => x.shapes).map((x) => ({ name: x.name, shapes: x.shapes, on: x.on, plotted: x.plot })),
+    layers: d.layers.map((x, i) => ({ name: x.name, shapes: x.shapes, texts: d.texts.filter((tx) => tx.layer === i).length, on: x.on, plotted: x.plot })).filter((x) => x.shapes || x.texts),
     shapes: kinds,
     texts: d.texts.length,
     skipped: d.skipped,
     paperSpaceEntities: d.paperEntities,
+    pdf: l.pdf ? { page: l.pdf.page, pages: l.pdf.pages, paper: l.pdf.paper, paperSize: { x: r6(toUnit(l.pdf.size[0], u)), y: r6(toUnit(l.pdf.size[1], u)) }, titleBlockScale: l.pdf.titleScaleText, scale: l.pdf.scale, sizesAre: l.pdf.scale ? 'real (paper × scale)' : 'on paper' } : null,
     warning: d.warning ?? null,
     extents: ext ? { min: { x: r6(toUnit(ext.min[0], u)), y: r6(toUnit(ext.min[1], u)) }, max: { x: r6(toUnit(ext.max[0], u)), y: r6(toUnit(ext.max[1], u)) } } : null,
     size: size ? { x: r6(toUnit(size[0], u)), y: r6(toUnit(size[1], u)) } : null,
@@ -174,12 +211,5 @@ export function drawingInfo(l: LoadedDrawing, units: Units) {
 /** A drawing without units read in another unit: a rescaled copy. */
 export function reassumeDrawing(l: LoadedDrawing, unit: LengthUnit): LoadedDrawing {
   if (l.drawing.fileUnit || unit === l.sourceUnit) return l;
-  const d = l.drawing;
-  const drawing: Drawing2D = {
-    ...d,
-    shapes: d.shapes.map((s) => { const v = s.v.slice(); return { ...s, v, b: s.b, pts: s.pts === s.v ? v : s.pts.slice(), circle: s.circle && { ...s.circle } }; }),
-    texts: d.texts.map((x) => ({ ...x })),
-  };
-  scaleDrawing(drawing, MM_PER[unit] / l.scale);
-  return { ...l, drawing, sourceUnit: unit, scale: MM_PER[unit] };
+  return { ...rescaled(l, MM_PER[unit] / l.scale), sourceUnit: unit, scale: MM_PER[unit] };
 }

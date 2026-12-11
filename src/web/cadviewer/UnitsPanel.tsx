@@ -6,14 +6,16 @@ import {
 export type UnitsSource = 'file' | 'choice' | 'last';
 export const sameUnits = (a: Units, b: Units) => a.unit === b.unit && a.precision === b.precision;
 
-export function UnitsPanel({ units, source, fileUnits, format, metresByStandard, onChoose }: {
+export function UnitsPanel({ units, source, fileUnits, format, standardNote, fileNote, onChoose }: {
   units: Units;
   source: UnitsSource;
   /** the file's own units, when it states them (and they're meant, not a convention) */
   fileUnits: Units | null;
   format: string;
-  /** glTF: metres by its standard, not the author's units */
-  metresByStandard: boolean;
+  /** units set by the format's standard, not the author (glTF metres, SVG pixels): why the last choice is shown */
+  standardNote: string | null;
+  /** in place of "This X file is in …" (PDF: millimetres on paper) */
+  fileNote?: string;
   onChoose: (u: Units) => void;
 }) {
   const sysList = units.system === 'metric' ? METRIC_UNITS : IMPERIAL_UNITS;
@@ -41,9 +43,9 @@ export function UnitsPanel({ units, source, fileUnits, format, metresByStandard,
           <button type="button" class="btn small" onClick={() => onChoose(fileUnits)}>Use file's {fileUnits.unit}</button>
         </div>
       ) : fileUnits ? (
-        <div class="cv-note">This {format} file is in {UNIT_NAMES[fileUnits.unit].toLowerCase()}, so it opened in {fileUnits.unit}. A change here applies to this file and becomes your default for files that don't state units.</div>
+        <div class="cv-note">{fileNote ?? `This ${format} file is in ${UNIT_NAMES[fileUnits.unit].toLowerCase()}, so it opened in ${fileUnits.unit}.`} A change here applies to this file and becomes your default for files that don't state units.</div>
       ) : (
-        <div class="cv-note">{metresByStandard ? `${format} is in metres by its standard; shown in your last choice.` : 'Shown in your last choice. A change here is kept with this file in Recent and becomes your default in every tool.'}</div>
+        <div class="cv-note">{standardNote ? `${standardNote} Shown in your last choice.` : 'Shown in your last choice. A change here is kept with this file in Recent and becomes your default in every tool.'}</div>
       )}
     </section>
   );

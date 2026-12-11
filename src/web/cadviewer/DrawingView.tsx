@@ -8,11 +8,11 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { segmentCircle, shapeArea, shapeLength, type P2 } from '../../core/cad/drawing.ts';
 import { extents } from '../../core/cad/drawing.ts';
 import type { LoadedDrawing } from '../../core/cad/info.ts';
-import { formatArea, formatLength, formatNumber, UNIT_NAMES, type LengthUnit, type Units } from '../../core/units.ts';
+import { formatArea, formatLength, formatNumber, parseLength, UNIT_NAMES, type LengthUnit, type Units } from '../../core/units.ts';
 import { alertToast } from '../app.tsx';
 import { PlanView, type Mark2, type Snap2 } from './plan.ts';
 
-type Tool = 'select' | 'distance' | 'radius' | 'angle' | 'path';
+type Tool = 'select' | 'distance' | 'radius' | 'angle' | 'path' | 'calibrate';
 const TOOLS: [Tool, string, string, string][] = [
   ['select', 'Select', 'S', 'Drag to move, wheel to zoom. Click a measurement\'s label to pick it; Del removes it.'],
   ['distance', 'Distance', 'M', 'Click two points. Snaps to ends, middles, centres and crossings.'],
@@ -50,33 +50,41 @@ const angleAt = (v: P2, a: P2, b: P2) => {
   return (Math.acos(Math.max(-1, Math.min(1, (u[0] * w[0] + u[1] * w[1]) / (Math.hypot(u[0], u[1]) * Math.hypot(w[0], w[1]) || 1)))) * 180) / Math.PI;
 };
 
-function describe(m: M2, u: Units, selected: boolean): { kind: string; value: string; detail: string; mark: Mark2 } {
-  const L = (mm: number) => formatLength(mm, u);
+/** "1:2", "2:1", "1:2.5" for a drawing scale (real ÷ paper) */
+export const ratioText = (s: number) => (s >= 1 ? `1:${+s.toFixed(3)}` : `${+(1 / s).toFixed(3)}:1`);
+
+/** `paper`: for PDF pages, the drawing scale (null while it isn't set: sizes are on paper) */
+function describe(m: M2, u: Units, selected: boolean, paper: { scale: number | null } | null): { kind: string; value: string; detail: string; mark: Mark2 } {
+  const onPaper = !!paper && paper.scale === null;
+  const sfx = onPaper ? ' on paper' : '';
+  const L = (mm: number) => formatLength(mm, u) + sfx;
   const N = (mm: number) => formatNumber(mm, u);
+  /** for a length: what it is on paper, once a scale is set */
+  const P = (mm: number) => (paper?.scale ? ` · paper ${formatLength(mm / paper.scale, u)} × ${+paper.scale.toFixed(3)}` : '');
   const base = { id: m.id, selected, lines: [] as P2[], dots: [] as P2[] };
   switch (m.kind) {
     case 'distance': {
       const d = Math.hypot(m.b[0] - m.a[0], m.b[1] - m.a[1]);
-      return { kind: 'Distance', value: L(d), detail: `${m.how} · Δ ${N(Math.abs(m.b[0] - m.a[0]))} · ${N(Math.abs(m.b[1] - m.a[1]))}`,
-        mark: { ...base, lines: [m.a, m.b], dots: [m.a, m.b], label: `${m.id} ${N(d)}`, at: [(m.a[0] + m.b[0]) / 2, (m.a[1] + m.b[1]) / 2] } };
+      return { kind: 'Distance', value: L(d), detail: `${m.how} · Δ ${N(Math.abs(m.b[0] - m.a[0]))} · ${N(Math.abs(m.b[1] - m.a[1]))}${P(d)}`,
+        mark: { ...base, lines: [m.a, m.b], dots: [m.a, m.b], label: `${m.id} ${N(d)}${sfx}`, at: [(m.a[0] + m.b[0]) / 2, (m.a[1] + m.b[1]) / 2] } };
     }
     case 'radius':
-      return { kind: 'Radius', value: `R ${L(m.c.r)}`, detail: `${m.how} · Ø ${N(m.c.r * 2)} · centre ${N(m.c.cx)}, ${N(m.c.cy)}`,
-        mark: { ...base, ring: m.c, dots: [[m.c.cx, m.c.cy]], lines: [[m.c.cx, m.c.cy], [m.c.cx + m.c.r * Math.SQRT1_2, m.c.cy + m.c.r * Math.SQRT1_2]], label: `${m.id} R${N(m.c.r)}`, at: [m.c.cx, m.c.cy - m.c.r * 0.5] } };
+      return { kind: 'Radius', value: `R ${L(m.c.r)}`, detail: `${m.how} · Ø ${N(m.c.r * 2)} · centre ${N(m.c.cx)}, ${N(m.c.cy)}${P(m.c.r)}`,
+        mark: { ...base, ring: m.c, dots: [[m.c.cx, m.c.cy]], lines: [[m.c.cx, m.c.cy], [m.c.cx + m.c.r * Math.SQRT1_2, m.c.cy + m.c.r * Math.SQRT1_2]], label: `${m.id} R${N(m.c.r)}${sfx}`, at: [m.c.cx, m.c.cy - m.c.r * 0.5] } };
     case 'angle': {
       const a = angleAt(m.v, m.a, m.b);
       return { kind: 'Angle', value: deg(a), detail: `${m.how} · ${deg(180 - a)} beside it`,
         mark: { ...base, lines: [m.v, m.a, m.v, m.b], dots: [m.v], label: `${m.id} ${deg(a)}`, at: m.v } };
     }
     case 'path': {
-      const closedTxt = m.area !== null ? ` · encloses ${formatArea(m.area, u)}` : '';
-      return { kind: 'Path length', value: L(m.length), detail: `${m.what}${closedTxt}`,
-        mark: { ...base, shapes: m.shapes, label: `${m.id} ${N(m.length)}`, at: m.at } };
+      const closedTxt = m.area !== null ? ` · encloses ${formatArea(m.area, u)}${sfx}` : '';
+      return { kind: 'Path length', value: L(m.length), detail: `${m.what}${closedTxt}${P(m.length)}`,
+        mark: { ...base, shapes: m.shapes, label: `${m.id} ${N(m.length)}${sfx}`, at: m.at } };
     }
   }
 }
 
-export function DrawingView({ loaded, file, units, unitsPanel, openPicker, input, dropHandlers, onReassume }: {
+export function DrawingView({ loaded, file, units, unitsPanel, openPicker, input, dropHandlers, onReassume, onPage, onScale }: {
   loaded: LoadedDrawing;
   file: File | null;
   units: Units;
@@ -85,6 +93,10 @@ export function DrawingView({ loaded, file, units, unitsPanel, openPicker, input
   input: JSX.Element;
   dropHandlers: Record<string, (e: DragEvent) => void>;
   onReassume: (unit: LengthUnit) => void;
+  /** PDF: open another page */
+  onPage: (n: number) => void;
+  /** PDF: set the drawing scale (null: back to sizes on paper) */
+  onScale: (s: number | null) => void;
 }) {
   const d = loaded.drawing;
   const host = useRef<HTMLDivElement>(null);
@@ -104,7 +116,7 @@ export function DrawingView({ loaded, file, units, unitsPanel, openPicker, input
   // a new file: fresh view state
   useEffect(() => {
     setVisible(d.layers.map((l) => l.on && l.plot)); setMeas([]); setSelected(null); counter.current = 0; pending.current = []; setPendingN(0);
-  }, [loaded.name, file]);
+  }, [loaded.name, file, loaded.pdf?.page]);
   // same file read in other units: measurements follow
   useEffect(() => {
     const f = loaded.scale / scaleRef.current;
@@ -128,7 +140,11 @@ export function DrawingView({ loaded, file, units, unitsPanel, openPicker, input
   useEffect(() => { view.current?.setVisible(visible); }, [visible]);
   useEffect(() => { view.current?.setPaper(paper); }, [paper]);
 
-  const described = useMemo(() => meas.map((m) => ({ m, ...describe(m, units, m.id === selected) })), [meas, units, selected]);
+  const pdf = loaded.pdf ?? null;
+  const described = useMemo(() => meas.map((m) => ({ m, ...describe(m, units, m.id === selected, pdf ? { scale: pdf.scale } : null) })), [meas, units, selected, pdf?.scale]);
+  // setting the scale from a known dimension: the two ends picked, and the length typed
+  const [cal, setCal] = useState<{ a: P2; b: P2 } | null>(null);
+  const [calText, setCalText] = useState('');
   useEffect(() => { const v = view.current; if (v) { v.marks = described.map((x) => x.mark); v.redrawTop(); } }, [described]);
 
   // ---------- picking ----------
@@ -154,7 +170,7 @@ export function DrawingView({ loaded, file, units, unitsPanel, openPicker, input
     const u = unitsRef.current, p = pending.current;
     if (t === 'radius') return s.circle ? `${s.kind === 'centre' ? 'Centre' : d.shapes[s.shape].kind === 'circle' ? 'Circle' : 'Arc'} · R ${formatLength(s.circle.r, u)}` : s.shape >= 0 ? 'Not an arc' : '';
     if (t === 'path') { if (s.shape < 0) return ''; const sh = d.shapes[s.shape]; return `${describeShape(s.shape)} · ${formatLength(shapeLength(sh), u)}`; }
-    if (t === 'distance' && p.length === 1) return `${SNAP_NAMES[s.kind]} · ${formatLength(Math.hypot(s.p[0] - p[0].p[0], s.p[1] - p[0].p[1]), u)}`;
+    if ((t === 'distance' || t === 'calibrate') && p.length === 1) return `${SNAP_NAMES[s.kind]} · ${formatLength(Math.hypot(s.p[0] - p[0].p[0], s.p[1] - p[0].p[1]), u)}`;
     if (t === 'angle' && !p.length && isStraight(s)) return 'Line · click a second line';
     if (t === 'angle' && p.length === 1 && isStraight(p[0]) && p[0].kind === 'on') return isStraight(s) ? 'Second line' : 'Click a straight line';
     return SNAP_NAMES[s.kind] + (s.kind === 'centre' && s.circle ? ` · R ${formatLength(s.circle.r, u)}` : '');
@@ -183,7 +199,7 @@ export function DrawingView({ loaded, file, units, unitsPanel, openPicker, input
     v.tip = tipFor(s, t);
     v.hoverShape = (t === 'path' || (t === 'radius' && s?.circle) || (t === 'angle' && s && isStraight(s) && (!pending.current.length || pending.current[0].kind === 'on'))) && s && s.shape >= 0 ? [s.shape] : [];
     v.pendingPts = pending.current.map((p) => p.p);
-    v.rubber = pending.current.length && (t === 'distance' || (t === 'angle' && pending.current[0].kind !== 'on')) && s ? s.p : null;
+    v.rubber = pending.current.length && (t === 'distance' || t === 'calibrate' || (t === 'angle' && pending.current[0].kind !== 'on')) && s ? s.p : null;
     v.redrawTop();
   };
 
@@ -194,6 +210,11 @@ export function DrawingView({ loaded, file, units, unitsPanel, openPicker, input
     const p = pending.current;
     const done = () => { pending.current = []; setPendingN(0); };
     const keep = (x: Snap2) => { pending.current = [...p, x]; setPendingN(pending.current.length); };
+    if (t === 'calibrate') {
+      if (!p.length) return keep(s);
+      setCal({ a: p[0].p, b: s.p }); setCalText('');
+      return done();
+    }
     if (t === 'distance') {
       if (!p.length) return keep(s);
       push({ id: nextId(), kind: 'distance', a: p[0].p, b: s.p, how: `${SHORT[p[0].kind]} → ${SHORT[s.kind]}` });
@@ -309,7 +330,7 @@ export function DrawingView({ loaded, file, units, unitsPanel, openPicker, input
       const hit = TOOLS.find(([, , key]) => key.toLowerCase() === k);
       if (hit) { setTool(hit[0]); e.preventDefault(); return; }
       if (k === 'f') { view.current?.fit(); e.preventDefault(); return; }
-      if (e.key === 'Escape') { if (pending.current.length) cancelPending(); else setSelected(null); }
+      if (e.key === 'Escape') { if (pending.current.length) cancelPending(); else if (toolRef.current === 'calibrate') { setCal(null); setTool('distance'); } else setSelected(null); }
       if ((e.key === 'Delete' || e.key === 'Backspace') && selected) { setMeas((l) => l.filter((m) => m.id !== selected)); setSelected(null); e.preventDefault(); }
     };
     addEventListener('keydown', on);
@@ -333,10 +354,18 @@ export function DrawingView({ loaded, file, units, unitsPanel, openPicker, input
     navigator.clipboard?.writeText(lines.join('\n')).then(() => alertToast('Copied as text'), () => alertToast('Copying was blocked by the browser'));
   };
 
-  const curTool = TOOLS.find((t) => t[0] === tool)!;
-  const pendingHint = tool === 'distance' && pendingN === 1 ? 'Now click the second point.'
+  const curTool = TOOLS.find((t) => t[0] === tool) ?? ['calibrate', 'Set scale', '', 'Click both ends of a dimension whose value you know, then type that value.'];
+  const pendingHint = (tool === 'distance' || tool === 'calibrate') && pendingN === 1 ? (tool === 'calibrate' ? 'Now click the other end of the dimension.' : 'Now click the second point.')
     : tool === 'angle' && pendingN ? (pending.current[0]?.kind === 'on' && isStraight(pending.current[0]) ? 'Now click the second line.' : `Point ${pendingN + 1} of 3: the corner is the second.`) : null;
-  const fileLine = [d.format + (d.version ? ` ${d.version}` : ''), file ? kb(file.size) : 'made here', `${entities.toLocaleString('en-GB')} entities`].join(' · ');
+  const fileLine = pdf
+    ? [d.format, d.shapes.length ? 'vector' : pdf.images ? 'scanned' : 'empty page', `${pdf.pages} page${pdf.pages > 1 ? 's' : ''}`, `${pdf.paper ? pdf.paper + ' ' : ''}(${pdf.size.map((v) => Math.round(v)).join(' × ')} mm)`].join(' · ')
+    : [d.format + (d.version ? ` ${d.version}` : ''), file ? kb(file.size) : 'made here', `${entities.toLocaleString('en-GB')} entities`].join(' · ');
+  // the scale card: paper length of the picked dimension, and the scale the typed length gives
+  const calPaper = cal ? Math.hypot(cal.b[0] - cal.a[0], cal.b[1] - cal.a[1]) / loaded.scale : 0;
+  const calReal = calText.trim() ? parseLength(calText, units.unit === 'ft' ? 'in' : units.unit) : NaN;
+  const calScale = cal && calReal > 0 && calPaper > 0 ? calReal / calPaper : null;
+  const startCal = () => { setCal(null); setTool('calibrate'); };
+  const applyCal = () => { if (calScale) { onScale(calScale); setCal(null); setTool('distance'); } };
   // colour 7 is white on dark and black on white; the panel is always dark, so white here
   const swatch = (c: number, on: boolean) => `background: ${c === -1 ? '#E8EAED' : hex(c)}${on ? '' : '; opacity: 0.35'}`;
 
@@ -350,7 +379,7 @@ export function DrawingView({ loaded, file, units, unitsPanel, openPicker, input
           </div>
           <div class="hint">{fileLine}</div>
           {d.fileUnit ? (
-            <div class="row small" style="justify-content: space-between"><span class="muted">File units</span><span class="mono">{d.fileUnit.unit} <span class="muted">($INSUNITS {d.insunits})</span></span></div>
+            pdf ? null : <div class="row small" style="justify-content: space-between; gap: 12px"><span class="muted">File units</span><span class="mono" style="text-align: right">{d.unitConvention ? <>px <span class="muted">(96 per inch, the SVG standard)</span></> : <>{d.fileUnit.unit} <span class="muted">({d.fileUnit.source.startsWith('$') ? `$INSUNITS ${d.insunits}` : d.fileUnit.source})</span></>}</span></div>
           ) : (
             <div class="cv-chips"><span title="$INSUNITS is 0 or missing">No units in the file, read as</span><div class="chips">
               {(['mm', 'cm', 'm', 'in', 'ft'] as LengthUnit[]).map((u) => <button key={u} type="button" class="chip-btn" aria-pressed={loaded.sourceUnit === u} onClick={() => onReassume(u)}>{u}</button>)}
@@ -359,6 +388,26 @@ export function DrawingView({ loaded, file, units, unitsPanel, openPicker, input
           {d.warning && <div class="hint" style="color: var(--amber)">{d.warning}</div>}
           <div class="row"><button type="button" class="btn small" onClick={openPicker}>Open another</button></div>
         </section>
+
+        {pdf && (
+          <section>
+            <div class="cv-head"><h2>Drawing scale</h2><span class={`cv-src ${pdf.scale ? 'file' : 'warn'}`}>{pdf.scale ? `Scale ${ratioText(pdf.scale)}` : 'Not set'}</span></div>
+            {pdf.titleScale && pdf.scale === null && (
+              <div class="row cv-note" style="flex-wrap: nowrap; justify-content: space-between">
+                <span>The title block says <b class="mono">SCALE {pdf.titleScaleText}</b></span>
+                <button type="button" class="btn small primary" onClick={() => onScale(pdf.titleScale)}>Use {ratioText(pdf.titleScale)}</button>
+              </div>
+            )}
+            <div class="chips" role="radiogroup" aria-label="Drawing scale">
+              {[1, 2, 5, 10, 0.5, ...(pdf.titleScale && ![1, 2, 5, 10, 0.5].includes(pdf.titleScale) ? [pdf.titleScale] : [])].map((s) => (
+                <button key={s} type="button" role="radio" class="chip-btn" aria-checked={pdf.scale === s} aria-pressed={pdf.scale === s} onClick={() => onScale(pdf.scale === s ? null : s)}>{ratioText(s)}</button>
+              ))}
+              {pdf.scale !== null && ![1, 2, 5, 10, 0.5, pdf.titleScale].includes(pdf.scale) && <button type="button" class="chip-btn" aria-pressed="true" onClick={() => onScale(null)}>{ratioText(pdf.scale)}</button>}
+            </div>
+            <button type="button" class="btn small" aria-pressed={tool === 'calibrate'} onClick={startCal} disabled={!d.shapes.length}>Set from a known dimension</button>
+            <div class="hint">{pdf.scale ? 'Measurements show real part sizes. Paper sizes are in each measurement\'s details.' : 'Until a scale is set, measurements show sizes on paper and are marked as such.'}</div>
+          </section>
+        )}
 
         {unitsPanel}
 
@@ -378,7 +427,7 @@ export function DrawingView({ loaded, file, units, unitsPanel, openPicker, input
                   <input type="checkbox" checked={visible[i]} onChange={() => setVisible((v) => v.map((x, k) => (k === i ? !x : x)))} />
                   <span class="sw" style={swatch(l.color, visible[i])} />
                   <span class="name">{l.name}</span>
-                  <span class="mono small muted">{!l.plot ? 'not plotted' : !l.on ? 'off in file' : l.linetype && !/^continuous$/i.test(l.linetype) ? l.linetype.toLowerCase() : l.shapes}</span>
+                  <span class="mono small muted">{!l.plot ? 'not plotted' : !l.on ? 'off in file' : l.linetype && !/^continuous$/i.test(l.linetype) ? l.linetype.toLowerCase() : l.shapes || `${d.texts.filter((x) => x.layer === i).length} texts`}</span>
                 </label>
               </li>
             ))}
@@ -430,6 +479,13 @@ export function DrawingView({ loaded, file, units, unitsPanel, openPicker, input
             ))}
           </div>
           <div class="spacer" />
+          {pdf && pdf.pages > 1 && (
+            <div class="mode floating" role="toolbar" aria-label="Pages">
+              <button type="button" aria-label="Previous page" disabled={pdf.page <= 1} onClick={() => onPage(pdf.page - 1)}>‹</button>
+              <span class="cv-page mono">Page {pdf.page} / {pdf.pages}</span>
+              <button type="button" aria-label="Next page" disabled={pdf.page >= pdf.pages} onClick={() => onPage(pdf.page + 1)}>›</button>
+            </div>
+          )}
           <div class="mode floating" role="toolbar" aria-label="Display">
             <button type="button" aria-pressed={paper} class={paper ? 'on' : ''} onClick={() => setPaper(!paper)}>{paper ? 'Dark background' : 'White background'}</button>
             <button type="button" aria-label="Fit to view" title="Fit (F)" onClick={() => view.current?.fit()}>
@@ -440,9 +496,23 @@ export function DrawingView({ loaded, file, units, unitsPanel, openPicker, input
         <div class="cv-bottom">
           <div class="cv-hint floating" role="status">
             <div><b>{curTool[1]}</b> <span class="muted">{pendingHint ?? curTool[3]}</span></div>
-            {(tool === 'distance' || tool === 'angle') && <div class="small muted">{touch ? 'Drag to move · pinch to zoom' : 'Drag to move · wheel to zoom · Alt places a free point · Esc cancels'}</div>}
+            {(tool === 'distance' || tool === 'angle' || tool === 'calibrate') && <div class="small muted">{touch ? 'Drag to move · pinch to zoom' : 'Drag to move · wheel to zoom · Alt places a free point · Esc cancels'}</div>}
           </div>
           <div class="spacer" />
+          {cal && (
+            <form class="cv-cal floating" aria-label="Set the scale from a known dimension" onSubmit={(e) => { e.preventDefault(); applyCal(); }}>
+              <div class="t">Set the scale from a known dimension</div>
+              <div class="small muted">On paper the two ends are <b class="mono">{formatLength(calPaper, units)}</b> apart.</div>
+              <label class="row" style="gap: 8px; flex-wrap: nowrap">Real length
+                <input class="mono" autoFocus inputMode="decimal" value={calText} onInput={(e) => setCalText(e.currentTarget.value)} placeholder={formatNumber(calPaper * (pdf?.titleScale ?? 1), units)} style="width: 110px" />
+                <span class="muted">{units.unit === 'ft' ? 'in' : units.unit}</span></label>
+              <div class="small mono">{calScale ? `Scale ${ratioText(calScale)}${pdf?.titleScale && Math.abs(calScale / pdf.titleScale - 1) < 0.01 ? ' · matches the title block' : ''}` : '\u00a0'}</div>
+              <div class="row" style="justify-content: flex-end">
+                <button type="button" class="btn small" onClick={() => { setCal(null); setTool('distance'); }}>Cancel</button>
+                <button type="submit" class="btn small primary" disabled={!calScale}>Set scale</button>
+              </div>
+            </form>
+          )}
           {cursor && <div class="cv-coords mono floating" aria-live="off">X {formatNumber(cursor[0], units)} · Y {formatNumber(cursor[1], units)} {units.unit === 'ft' ? '' : units.unit}</div>}
         </div>
       </main>

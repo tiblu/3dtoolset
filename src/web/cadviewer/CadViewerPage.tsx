@@ -2,11 +2,11 @@
  * CAD Viewer: open a 3D file, turn it around and measure it. Layout and behaviour follow the
  * "Tool 4 · CAD Viewer" boards on the design canvas (Viewer3D, ViewerEmpty, ViewerStates).
  * Reads STEP, IGES and BREP (through OpenCascade) and meshes (STL, 3MF, OBJ, PLY, glTF);
- * 2D drawings (DXF, DWG through LibreDWG) open in DrawingView.
+ * 2D drawings (DXF, DWG through LibreDWG, SVG, PDF through pdf.js) open in DrawingView.
  */
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { LoadedDrawing, LoadedModel } from '../../core/cad/info.ts';
-import { reassumeDrawing, reassumeUnit } from '../../core/cad/info.ts';
+import { reassumeDrawing, reassumeUnit, setPdfScale } from '../../core/cad/info.ts';
 import { circleFrom3, cornerAngle, distance, faceAngle, faceGap, unpackCircles, type Circle, type V3 } from '../../core/cad/measure.ts';
 import { extOf } from '../../core/cad/readers.ts';
 import { toBinarySTL } from '../../core/mesh/stl.ts';
@@ -131,11 +131,14 @@ export function CadViewerPage({ query }: { query: string }) {
   const counter = useRef(0);
   const pending = useRef<Snap[]>([]);
   const recentId = useRef<string | null>(null);
-  const opts = useRef<{ units?: Units; assume?: LengthUnit }>({});
+  const opts = useRef<{ units?: Units; assume?: LengthUnit; page?: number; scale?: number }>({});
+  /** PDF: the drawing scale set for each page of the open file */
+  const pdfScales = useRef(new Map<number, number>());
   const lastHover = useRef<{ tri: number; region: Set<number> | null; tris: number[] | null }>({ tri: -1, region: null, tris: null });
 
   // ---------- loading ----------
-  const load = (src: { file?: File; sample?: boolean }) => {
+  const load = (src: { file?: File; sample?: boolean; page?: number }) => {
+    if (!src.page) pdfScales.current = new Map(opts.current.page && opts.current.scale ? [[opts.current.page, opts.current.scale]] : []);
     worker.current?.terminate();
     const name = src.file?.name ?? 'sample';
     const ext = src.file ? extOf(src.file.name) : '3mf';
@@ -150,8 +153,10 @@ export function CadViewerPage({ query }: { query: string }) {
       if (m.type === 'progress') { setStep(m.step); setPct(m.total ? { got: m.got, total: m.total } : null); }
       else if (m.type === 'done2d') {
         w.terminate(); worker.current = null;
-        const l = m.drawing as LoadedDrawing;
-        const fu = l.drawing.fileUnit;
+        let l = m.drawing as LoadedDrawing;
+        const ps = l.pdf ? pdfScales.current.get(l.pdf.page) : undefined;
+        if (ps) l = setPdfScale(l, ps);
+        const fu = l.drawing.unitConvention ? null : l.drawing.fileUnit;
         let u: Units, s: typeof source;
         if (opts.current.units) { u = opts.current.units; s = 'choice'; }
         else if (fu) { u = unitsFor(fu.unit); s = 'file'; }
@@ -162,7 +167,7 @@ export function CadViewerPage({ query }: { query: string }) {
         opts.current = {};
         if (src.file) {
           recentId.current = `cad:${src.file.name}`;
-          addRecent({ id: recentId.current, tool: SLUG, title: src.file.name, href: recentHref(s === 'choice' ? u : null, fu ? null : l.sourceUnit) }, src.file);
+          addRecent({ id: recentId.current, tool: SLUG, title: src.file.name, href: recentHref(s === 'choice' ? u : null, fu ? null : l.sourceUnit, l.pdf ? { page: l.pdf.page, scale: l.pdf.scale } : undefined) }, src.file);
         } else recentId.current = null;
       }
       else if (m.type === 'error') {
@@ -204,15 +209,17 @@ export function CadViewerPage({ query }: { query: string }) {
         } else recentId.current = null;
       }
     };
-    w.postMessage({ ...src, assume, assume2d: remembered ?? undefined });
+    w.postMessage({ ...src, assume, assume2d: remembered ?? undefined, page: src.page ?? opts.current.page });
   };
 
   const cancelLoad = () => { worker.current?.terminate(); worker.current = null; setPhase(loaded || drawing ? 'loaded' : 'empty'); };
 
-  const recentHref = (u: Units | null, assume: LengthUnit | null) => {
+  const recentHref = (u: Units | null, assume: LengthUnit | null, pdf?: { page: number; scale: number | null }) => {
     const q = new URLSearchParams();
     if (u) { q.set('units', u.unit); q.set('prec', u.precision); }
     if (assume) q.set('assume', assume);
+    if (pdf && pdf.page > 1) q.set('page', String(pdf.page));
+    if (pdf?.scale) q.set('scale', String(+pdf.scale.toFixed(6)));
     const s = q.toString();
     return `#/${SLUG}${s ? `?${s}` : ''}`;
   };
@@ -222,6 +229,8 @@ export function CadViewerPage({ query }: { query: string }) {
     const q = new URLSearchParams(query);
     if (q.get('units')) opts.current.units = normalizeUnits({ unit: q.get('units') as LengthUnit, precision: (q.get('prec') ?? undefined) as Precision | undefined });
     if (q.get('assume') && (q.get('assume')! in MM_PER)) opts.current.assume = q.get('assume') as LengthUnit;
+    if (Number(q.get('page')) >= 1) opts.current.page = Math.floor(Number(q.get('page')));
+    if (Number(q.get('scale')) > 0) opts.current.scale = Number(q.get('scale'));
     if (q.get('sample') === '1') { replaceQuery(SLUG, ''); load({ sample: true }); }
   }, [query]);
 
@@ -425,7 +434,7 @@ export function CadViewerPage({ query }: { query: string }) {
   }, [phase, selected]);
 
   // ---------- units ----------
-  const fileUnits = drawing ? (drawing.l.drawing.fileUnit ? unitsFor(drawing.l.drawing.fileUnit.unit) : null)
+  const fileUnits = drawing ? (drawing.l.drawing.fileUnit && !drawing.l.drawing.unitConvention ? unitsFor(drawing.l.drawing.fileUnit.unit) : null)
     : loaded?.model.fileUnit && !loaded.model.format.startsWith('glTF') ? unitsFor(loaded.model.fileUnit.unit) : null;
   /** what a file without units was read as, for its Recent link */
   const assumedNow = () => (drawing ? (drawing.l.drawing.fileUnit ? null : drawing.l.sourceUnit) : loaded && !loaded.model.fileUnit ? loaded.model.sourceUnit : null);
@@ -434,7 +443,16 @@ export function CadViewerPage({ query }: { query: string }) {
     setLastUnits(u);
     const fromFile = !!fileUnits && sameUnits(u, fileUnits);
     setSource(fromFile ? 'file' : 'choice');
-    if (recentId.current && (loaded || drawing)) updateRecent(recentId.current, { href: recentHref(fromFile ? null : u, assumedNow()) });
+    if (recentId.current && (loaded || drawing)) updateRecent(recentId.current, { href: recentHref(fromFile ? null : u, assumedNow(), drawing ? pdfHref(drawing.l) : undefined) });
+  };
+  const pdfHref = (l: LoadedDrawing) => (l.pdf ? { page: l.pdf.page, scale: l.pdf.scale } : undefined);
+  const pdfPage = (n: number) => { if (drawing?.file) load({ file: drawing.file, page: n }); };
+  const pdfScale = (s: number | null) => {
+    if (!drawing?.l.pdf) return;
+    const l = setPdfScale(drawing.l, s);
+    if (s) pdfScales.current.set(l.pdf!.page, s); else pdfScales.current.delete(l.pdf!.page);
+    setDrawing({ ...drawing, l });
+    if (recentId.current) updateRecent(recentId.current, { href: recentHref(source === 'choice' ? units : null, null, pdfHref(l)) });
   };
   const reassume2d = (unit: LengthUnit) => {
     if (!drawing) return;
@@ -497,8 +515,10 @@ export function CadViewerPage({ query }: { query: string }) {
 
   if (phase === 'loaded' && drawing) {
     return (
-      <DrawingView loaded={drawing.l} file={drawing.file} units={units} openPicker={openPicker} input={input} dropHandlers={dropHandlers} onReassume={reassume2d}
-        unitsPanel={<UnitsPanel units={units} source={source} fileUnits={fileUnits} format={drawing.l.drawing.format} metresByStandard={false} onChoose={chooseUnits} />} />
+      <DrawingView loaded={drawing.l} file={drawing.file} units={units} openPicker={openPicker} input={input} dropHandlers={dropHandlers} onReassume={reassume2d} onPage={pdfPage} onScale={pdfScale}
+        unitsPanel={<UnitsPanel units={units} source={source} fileUnits={fileUnits} format={drawing.l.drawing.format} onChoose={chooseUnits}
+          standardNote={drawing.l.drawing.unitConvention ? 'This SVG gives no real-world size, so it is read at 96 pixels per inch, the SVG standard.' : null}
+          fileNote={drawing.l.pdf ? 'PDF pages are measured in millimetres, so it opened in mm.' : undefined} />} />
     );
   }
 
@@ -533,9 +553,9 @@ export function CadViewerPage({ query }: { query: string }) {
               </div>
               <div class="cv-formats">
                 <div><b>Opens now</b><span class="mono">{accepts.join('  ')}</span></div>
-                <div><b>Coming next</b><span class="mono">.svg .pdf · .sldprt · .gcode</span></div>
+                <div><b>Coming next</b><span class="mono">.sldprt · .gcode</span></div>
               </div>
-              <p class="hint" style="margin: 0">STEP and IGES load a 7.6 MB CAD kernel the first time, DWG a 7.9 MB reader. STL, OBJ and PLY don't store units: you confirm them once. DWF and DWFx aren't supported.</p>
+              <p class="hint" style="margin: 0">STEP and IGES load a 7.6 MB CAD kernel the first time, DWG a 7.9 MB reader, PDF a 1.6 MB reader. PDFs are measured on paper until you set the drawing scale. STL, OBJ and PLY don't store units: you confirm them once. DWF and DWFx aren't supported.</p>
             </div>
           )}
         </div>
@@ -572,7 +592,7 @@ export function CadViewerPage({ query }: { query: string }) {
           </div>
         </section>
 
-        <UnitsPanel units={units} source={source} fileUnits={fileUnits} format={m.format} metresByStandard={!!m.fileUnit && !fileUnits} onChoose={chooseUnits} />
+        <UnitsPanel units={units} source={source} fileUnits={fileUnits} format={m.format} standardNote={m.fileUnit && !fileUnits ? `${m.format} is in metres by its standard.` : null} onChoose={chooseUnits} />
 
         {size && (
           <section>
