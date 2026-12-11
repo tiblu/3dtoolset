@@ -30,7 +30,7 @@ export const TOOLS: readonly ToolInfo[] = [
   },
   {
     slug: 'square-tube-end-cap',
-    name: 'Square tube end cap',
+    name: 'Square tube end cap designer',
     description: 'A push-in cap with flexible fingers for square and rectangular steel tube.',
     cli: {
       command: 'square-tube-end-cap',
@@ -87,7 +87,7 @@ export function llmsTxt(): string {
       lines.push(`  - Example: \`${t.cli.example}\``);
     }
   }
-  lines.push('', '## Square tube end cap: links and options', '',
+  lines.push('', '## Square tube end cap designer: links and options', '',
     'The app link and the command line use the same option names:',
     `\`${APP_URL}#/square-tube-end-cap?size=70x70x4&tol=1&mat=petg&fit=stiff\``,
     'is the same cap as `npx 3dtoolset square-tube-end-cap --size 70x70x4 --tol 1 --material petg --fit stiff`.',

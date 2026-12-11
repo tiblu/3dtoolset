@@ -8,7 +8,7 @@ device and never uploaded; after the first visit the site works offline (install
 | Tool | In the browser | From the command line |
 |---|---|---|
 | **G-code viewer** | Step through a sliced print layer by layer and move by move; colour by feature, speed, width, layer time or tool; read the G-code alongside. Opens `.gcode .gco .g .gcode.3mf`. | `gcode-info`: summary as JSON, layers as SVG |
-| **Square tube end cap** | A push-in cap with flexible fingers for square and rectangular tube. Pick the tube size, tolerance, material and grip; check the 3D model and the dimension drawing; download STL, 3MF or STEP. | `square-tube-end-cap`: the same files and numbers |
+| **Square tube end cap designer** | A push-in cap with flexible fingers for square and rectangular tube. Pick the tube size, tolerance, material and grip; check the 3D model and the dimension drawing; download STL, 3MF or STEP. | `square-tube-end-cap`: the same files and numbers |
 
 ## Command line (for scripts and AI agents)
 

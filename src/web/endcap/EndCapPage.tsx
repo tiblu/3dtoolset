@@ -262,7 +262,7 @@ export function EndCapPage({ query }: { query: string }) {
     <>
       <form class="side" aria-label="Cap settings" onSubmit={(e) => e.preventDefault()}>
         <div style="display: flex; flex-direction: column; gap: 4px">
-          <h1>Square tube end cap</h1>
+          <h1>Square tube end cap designer</h1>
           <p class="lead">One print fits every tube in the tolerance range. Prints without supports.</p>
         </div>
 

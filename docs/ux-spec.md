@@ -29,7 +29,7 @@ Hash routes (static hosting friendly):
 |---|---|
 | `#/` | Home: tool grid (suggested order), recent items |
 | `#/gcode-viewer` | G-code viewer (`?sample=1` opens the built-in sample) |
-| `#/square-tube-end-cap?size=70x70x4&tol=1,1&mat=petg&fit=stiff` | Square tube end cap generator (`mat` defaults to `petg`, `fit` to `stiff`). Overrides add `&plug_len=28…` |
+| `#/square-tube-end-cap?size=70x70x4&tol=1,1&mat=petg&fit=stiff` | Square tube end cap designer (`mat` defaults to `petg`, `fit` to `stiff`). Overrides add `&plug_len=28…` |
 
 - Small tool state lives in the URL, so "Copy link" reproduces a result exactly.
 - **Global drop:** dropping a file anywhere routes it to the tool that accepts the extension.
@@ -47,7 +47,7 @@ Hash routes (static hosting friendly):
   with icon, name and one-line description; the current tool is highlighted. Esc, the
   scrim or choosing an item closes it; focus is trapped while open and returns to the burger.
 - **Home = tool grid**, in the **suggested order by default**: tools that make parts first,
-  viewers last (today: Square tube end cap, then G-code viewer). The order is the order of the
+  viewers last (today: Square tube end cap designer, then G-code viewer). The order is the order of the
   tool list in `src/core/tools.ts`. Controls: Filter tools (by name and description), Sort
   (Suggested, Name A–Z, Name Z–A, Recently used). The sort choice is remembered on this
   device. Below the grid: "Recent on this device".
@@ -111,7 +111,7 @@ Z up, millimetres, bed grid 10 mm. Floating, translucent toolbars inside the vie
   highlighted, comments tinted, Find (`M600`, `;TYPE:`, line number). Clicking a line jumps
   the view.
 
-## 6. Tool 2 — Square tube end cap generator
+## 6. Tool 2 — Square tube end cap designer
 
 Port of the original Python reference `reference_cadquery.py` (removed from the repo; in git
 history at 06c5e11). Layout: inputs on the left, preview in the centre, no right-hand panel.
@@ -346,7 +346,7 @@ The language is whatever fits; for this app it is **TypeScript, shared with the 
   core is the source of truth and a fixture changes only on purpose.
 
 **Which tools**
-- **Generators** (Square tube end cap and future parametric tools): full output, i.e. the
+- **Generators** (Square tube end cap designer and future parametric tools): full output, i.e. the
   STL / 3MF / STEP files, plus the numbers the UI shows (fit, strain per material, printing
   advice, volume).
 - **Viewers / analysers** (G-code viewer): what can be put in words or numbers: summary JSON
@@ -378,7 +378,7 @@ The language is whatever fits; for this app it is **TypeScript, shared with the 
 ## 10. Decisions
 
 - STEP export is required (it may land after STL/3MF); the CAD kernel is lazy-loaded.
-- Tool 2 is named **Square tube end cap** everywhere.
+- Tool 2 is named **Square tube end cap designer** everywhere.
 - No horizontal tool menu: burger menu lists all tools; the logo is Home; Home is a tool
   grid in a suggested order by default (tools that make parts first, viewers last), with
   previews taken from the tools themselves.
