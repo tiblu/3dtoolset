@@ -22,6 +22,7 @@ import { addRecent, pref, setPref, updateRecent } from '../store.ts';
 import { lastUnits, setLastUnits } from '../units.ts';
 import type { ViewName } from '../viewport.ts';
 import { CadScene, type Drawing, type MeshData, type Snap } from './scene.ts';
+import { undoKey, useMeasureHistory } from './history.ts';
 import { sameUnits, UnitsPanel } from './UnitsPanel.tsx';
 import { DrawingView } from './DrawingView.tsx';
 
@@ -114,7 +115,8 @@ export function CadViewerPage({ query }: { query: string }) {
   const [source, setSource] = useState<'file' | 'choice' | 'last'>('last');
   const [banner, setBanner] = useState<{ remember: boolean } | null>(null);
   const [tool, setTool] = useState<Tool>('distance');
-  const [meas, setMeas] = useState<Meas[]>([]);
+  const hist = useMeasureHistory<Meas>();
+  const meas = hist.list;
   const [selected, setSelected] = useState<string | null>(null);
   const [sizeBox, setSizeBox] = useState(true);
   const [edges, setEdges] = useState(true);
@@ -128,7 +130,6 @@ export function CadViewerPage({ query }: { query: string }) {
   const scene = useRef<CadScene | null>(null);
   const worker = useRef<Worker | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
-  const counter = useRef(0);
   const pending = useRef<Snap[]>([]);
   const recentId = useRef<string | null>(null);
   const opts = useRef<{ units?: Units; assume?: LengthUnit; page?: number; scale?: number }>({});
@@ -145,7 +146,7 @@ export function CadViewerPage({ query }: { query: string }) {
     const remembered = opts.current.assume ?? pref<LengthUnit | null>(`cad.assume.${ext}`, null);
     const assume = remembered ?? 'mm';
     setPhase('loading'); setStep('Reading the file'); setError(null);
-    setMeas([]); setSelected(null); pending.current = []; setPendingN(0); counter.current = 0; setHidden(new Set()); setPct(null);
+    hist.reset(); setSelected(null); pending.current = []; setPendingN(0); setHidden(new Set()); setPct(null);
     const w = new Worker(new URL('./load.worker.ts', import.meta.url), { type: 'module' });
     worker.current = w;
     w.onmessage = (e: MessageEvent) => {
@@ -284,10 +285,10 @@ export function CadViewerPage({ query }: { query: string }) {
   // ---------- picking ----------
   const toolRef = useRef(tool); toolRef.current = tool;
   const unitsRef = useRef(units); unitsRef.current = units;
-  const measRef = useRef(meas); measRef.current = meas;
+  const measRef = hist.current;
   const loadedRef = useRef(loaded); loadedRef.current = loaded;
-  const nextId = () => `M${++counter.current}`;
-  const push = (m: Meas) => { setMeas((l) => [...l, m]); setSelected(null); };
+  const nextId = hist.nextId;
+  const push = (m: Meas) => { hist.change((l) => [...l, m]); setSelected(null); };
 
   const hoverTip = (s: Snap | null): string => {
     if (!s) return '';
@@ -374,7 +375,7 @@ export function CadViewerPage({ query }: { query: string }) {
       if (shift && last?.kind === 'area') {
         const have = new Set(last.tris);
         if (r.tris.some((x) => have.has(x))) return; // that face is already in
-        setMeas((l) => l.map((m) => (m.id === last.id && m.kind === 'area' ? { ...m, tris: [...m.tris, ...r.tris], area: m.area + r.area, faces: m.faces + 1 } : m)));
+        hist.change((l) => l.map((m) => (m.id === last.id && m.kind === 'area' ? { ...m, tris: [...m.tris, ...r.tris], area: m.area + r.area, faces: m.faces + 1 } : m)));
       } else push({ id: nextId(), kind: 'area', tris: r.tris, area: r.area, at: s.point, faces: 1 });
     }
   };
@@ -417,17 +418,26 @@ export function CadViewerPage({ query }: { query: string }) {
   const cancelPending = () => { pending.current = []; setPendingN(0); scene.current?.setHover(null, [], null, ''); };
   useEffect(() => { cancelPending(); scene.current?.highlightFace(null); lastHover.current = { tri: -1, region: null, tris: null }; }, [tool]);
 
-  // keys: tools, Esc, Delete
+  // keys: tools, Esc, Delete, undo/redo
   useEffect(() => {
     if (phase !== 'loaded') return;
     const on = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
+      const u = undoKey(e);
+      if (u) {
+        if (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable || t.closest('dialog')) return; // the field's own undo
+        e.preventDefault();
+        // a measurement half done: undo drops its points first
+        if (u === 'undo' && pending.current.length) { cancelPending(); return; }
+        if (u === 'undo' ? hist.undo() : hist.redo()) setSelected(null);
+        return;
+      }
       if (e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.closest('dialog')) return;
       const k = e.key.toLowerCase();
       const hit = TOOLS.find(([, , key]) => key.toLowerCase() === k);
       if (hit) { setTool(hit[0]); e.preventDefault(); return; }
       if (e.key === 'Escape') { if (pending.current.length) cancelPending(); else setSelected(null); }
-      if ((e.key === 'Delete' || e.key === 'Backspace') && selected) { setMeas((l) => l.filter((m) => m.id !== selected)); setSelected(null); e.preventDefault(); }
+      if ((e.key === 'Delete' || e.key === 'Backspace') && selected) { hist.change((l) => l.filter((m) => m.id !== selected)); setSelected(null); e.preventDefault(); }
     };
     addEventListener('keydown', on);
     return () => removeEventListener('keydown', on);
@@ -465,7 +475,7 @@ export function CadViewerPage({ query }: { query: string }) {
     const f = MM_PER[unit] / MM_PER[loaded.model.sourceUnit];
     const model = reassumeUnit(loaded.model, unit);
     const mesh: MeshData = { ...loaded.mesh, positions: model.positions, circles: loaded.mesh.circles.map((c) => ({ ...c, center: scaleV(c.center, f), radius: c.radius * f })) };
-    setMeas((l) => l.map((m) => scaleMeas(m, f)));
+    hist.mapAll((m) => scaleMeas(m, f));
     cancelPending();
     setLoaded({ ...loaded, model, mesh });
     if (recentId.current) updateRecent(recentId.current, { href: recentHref(source === 'choice' ? units : null, unit) });
@@ -630,7 +640,7 @@ export function CadViewerPage({ query }: { query: string }) {
         )}
 
         <section class="cv-meas">
-          <div class="cv-head"><h2>Measurements</h2>{meas.length > 0 && <button type="button" class="btn small ghost" onClick={() => { setMeas([]); setSelected(null); }}>Clear all</button>}</div>
+          <div class="cv-head"><h2>Measurements</h2>{meas.length > 0 && <button type="button" class="btn small ghost" onClick={() => { hist.change(() => []); setSelected(null); }}>Clear all</button>}</div>
           {meas.length ? (
             <ul>
               {described.map((d) => (
@@ -640,7 +650,7 @@ export function CadViewerPage({ query }: { query: string }) {
                     <span class="row" style="justify-content: space-between; flex-wrap: nowrap"><span class="muted">{d.kind}</span><b class="mono">{d.value}</b></span>
                     <span class="mono hint">{d.detail}</span>
                   </span>
-                  <button type="button" class="cv-del" aria-label={`Delete ${d.m.id}`} onClick={() => { setMeas((l) => l.filter((x) => x.id !== d.m.id)); if (selected === d.m.id) setSelected(null); }}>
+                  <button type="button" class="cv-del" aria-label={`Delete ${d.m.id}`} onClick={() => { hist.change((l) => l.filter((x) => x.id !== d.m.id)); if (selected === d.m.id) setSelected(null); }}>
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
                   </button>
                 </li>

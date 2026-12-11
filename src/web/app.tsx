@@ -198,7 +198,7 @@ function HelpDialog({ close }: { close: () => void }) {
   const rows: [string, string][] = [
     ['Ctrl K', 'Open the tool menu and find a tool'], ['?', 'This help'], ['Esc', 'Close menus and dialogs'],
     ['Left-drag', 'Orbit'], ['Right-drag, Shift+drag', 'Pan'], ['Wheel', 'Zoom'], ['0 1 2 3 · F', 'Iso, top, front, right view · fit'],
-    ['S M D A R', 'CAD Viewer, 3D: select, distance, diameter, angle, area'], ['S M R A P · F', 'CAD Viewer, drawings: select, distance, radius, angle, path · fit'], ['Alt (hold)', 'CAD Viewer: place a point without snapping'], ['Del · Esc', 'CAD Viewer: delete the selected measurement · cancel'],
+    ['S M D A R', 'CAD Viewer, 3D: select, distance, diameter, angle, area'], ['S M R A P · F', 'CAD Viewer, drawings: select, distance, radius, angle, path · fit'], ['Alt (hold)', 'CAD Viewer: place a point without snapping'], ['Del · Esc', 'CAD Viewer: delete the selected measurement · cancel'], ['Ctrl Z · Ctrl Shift Z', 'CAD Viewer: undo · redo the last measurement change (also Ctrl Y)'],
     ['D', 'End cap: switch 3D / Dimensions'], ['↑ ↓ (Shift ×10)', 'G-code: layer up / down'], ['← →', 'G-code: one move back / forward'], ['Space', 'G-code: play / pause'],
   ];
   return (

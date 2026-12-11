@@ -9,6 +9,7 @@ import { segmentCircle, shapeArea, shapeLength, type P2 } from '../../core/cad/d
 import { extents } from '../../core/cad/drawing.ts';
 import type { LoadedDrawing } from '../../core/cad/info.ts';
 import { formatArea, formatLength, formatNumber, parseLength, UNIT_NAMES, type LengthUnit, type Units } from '../../core/units.ts';
+import { undoKey, useMeasureHistory } from './history.ts';
 import { alertToast } from '../app.tsx';
 import { PlanView, type Mark2, type Snap2 } from './plan.ts';
 
@@ -104,24 +105,24 @@ export function DrawingView({ loaded, file, units, unitsPanel, openPicker, input
   const [visible, setVisible] = useState<boolean[]>(() => d.layers.map((l) => l.on && l.plot));
   const [paper, setPaper] = useState(false);
   const [tool, setTool] = useState<Tool>('distance');
-  const [meas, setMeas] = useState<M2[]>([]);
+  const hist = useMeasureHistory<M2>();
+  const meas = hist.list;
   const [selected, setSelected] = useState<string | null>(null);
   const [cursor, setCursor] = useState<P2 | null>(null);
   const [pendingN, setPendingN] = useState(0);
   const pending = useRef<Snap2[]>([]);
-  const counter = useRef(0);
   const scaleRef = useRef(loaded.scale);
   const touch = useMemo(() => matchMedia('(pointer: coarse)').matches, []);
 
   // a new file: fresh view state
   useEffect(() => {
-    setVisible(d.layers.map((l) => l.on && l.plot)); setMeas([]); setSelected(null); counter.current = 0; pending.current = []; setPendingN(0);
+    setVisible(d.layers.map((l) => l.on && l.plot)); hist.reset(); setSelected(null); pending.current = []; setPendingN(0);
   }, [loaded.name, file, loaded.pdf?.page]);
   // same file read in other units: measurements follow
   useEffect(() => {
     const f = loaded.scale / scaleRef.current;
     scaleRef.current = loaded.scale;
-    if (f !== 1) { setMeas((l) => l.map((m) => scaleM(m, f))); pending.current = []; setPendingN(0); }
+    if (f !== 1) { hist.mapAll((m) => scaleM(m, f)); pending.current = []; setPendingN(0); }
   }, [loaded.scale]);
 
   useEffect(() => {
@@ -150,9 +151,9 @@ export function DrawingView({ loaded, file, units, unitsPanel, openPicker, input
   // ---------- picking ----------
   const toolRef = useRef(tool); toolRef.current = tool;
   const unitsRef = useRef(units); unitsRef.current = units;
-  const measRef = useRef(meas); measRef.current = meas;
-  const nextId = () => `M${++counter.current}`;
-  const push = (m: M2) => { setMeas((l) => [...l, m]); setSelected(null); };
+  const measRef = hist.current;
+  const nextId = hist.nextId;
+  const push = (m: M2) => { hist.change((l) => [...l, m]); setSelected(null); };
   const isStraight = (s: Snap2) => s.shape >= 0 && s.seg >= 0 && !segmentCircle(d.shapes[s.shape], s.seg) && d.shapes[s.shape].kind !== 'curve' && d.shapes[s.shape].kind !== 'point';
   const segEnds = (s: Snap2): [P2, P2] => {
     const sh = d.shapes[s.shape], n = sh.v.length / 2, j = (s.seg + 1) % n;
@@ -252,7 +253,7 @@ export function DrawingView({ loaded, file, units, unitsPanel, openPicker, input
       const last = measRef.current[measRef.current.length - 1];
       if (shift && last?.kind === 'path') {
         if (last.shapes.includes(s.shape)) return;
-        setMeas((l) => l.map((m) => (m.id === last.id && m.kind === 'path' ? { ...m, shapes: [...m.shapes, s.shape], length: m.length + shapeLength(sh), area: null, what: `${m.shapes.length + 1} shapes · total` } : m)));
+        hist.change((l) => l.map((m) => (m.id === last.id && m.kind === 'path' ? { ...m, shapes: [...m.shapes, s.shape], length: m.length + shapeLength(sh), area: null, what: `${m.shapes.length + 1} shapes · total` } : m)));
         return;
       }
       push({ id: nextId(), kind: 'path', shapes: [s.shape], length: shapeLength(sh), area: shapeArea(sh), what: describeShape(s.shape), at: s.p });
@@ -321,17 +322,26 @@ export function DrawingView({ loaded, file, units, unitsPanel, openPicker, input
   const cancelPending = () => { pending.current = []; setPendingN(0); const v = view.current; if (v) { v.pendingPts = []; v.rubber = null; v.hoverShape = []; v.redrawTop(); } };
   useEffect(() => { cancelPending(); }, [tool]);
 
-  // keys: tools, F fits, Esc, Delete
+  // keys: tools, F fits, Esc, Delete, undo/redo
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
+      const u = undoKey(e);
+      if (u) {
+        if (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable || t.closest('dialog')) return; // the field's own undo
+        e.preventDefault();
+        // a measurement half done: undo drops its points first
+        if (u === 'undo' && pending.current.length) { cancelPending(); return; }
+        if (u === 'undo' ? hist.undo() : hist.redo()) setSelected(null);
+        return;
+      }
       if (e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.closest('dialog')) return;
       const k = e.key.toLowerCase();
       const hit = TOOLS.find(([, , key]) => key.toLowerCase() === k);
       if (hit) { setTool(hit[0]); e.preventDefault(); return; }
       if (k === 'f') { view.current?.fit(); e.preventDefault(); return; }
       if (e.key === 'Escape') { if (pending.current.length) cancelPending(); else if (toolRef.current === 'calibrate') { setCal(null); setTool('distance'); } else setSelected(null); }
-      if ((e.key === 'Delete' || e.key === 'Backspace') && selected) { setMeas((l) => l.filter((m) => m.id !== selected)); setSelected(null); e.preventDefault(); }
+      if ((e.key === 'Delete' || e.key === 'Backspace') && selected) { hist.change((l) => l.filter((m) => m.id !== selected)); setSelected(null); e.preventDefault(); }
     };
     addEventListener('keydown', on);
     return () => removeEventListener('keydown', on);
@@ -441,7 +451,7 @@ export function DrawingView({ loaded, file, units, unitsPanel, openPicker, input
         </section>
 
         <section class="cv-meas">
-          <div class="cv-head"><h2>Measurements</h2>{meas.length > 0 && <button type="button" class="btn small ghost" onClick={() => { setMeas([]); setSelected(null); }}>Clear all</button>}</div>
+          <div class="cv-head"><h2>Measurements</h2>{meas.length > 0 && <button type="button" class="btn small ghost" onClick={() => { hist.change(() => []); setSelected(null); }}>Clear all</button>}</div>
           {meas.length ? (
             <ul>
               {described.map((x) => (
@@ -451,7 +461,7 @@ export function DrawingView({ loaded, file, units, unitsPanel, openPicker, input
                     <span class="row" style="justify-content: space-between; flex-wrap: nowrap"><span class="muted">{x.kind}</span><b class="mono">{x.value}</b></span>
                     <span class="mono hint">{x.detail}</span>
                   </span>
-                  <button type="button" class="cv-del" aria-label={`Delete ${x.m.id}`} onClick={() => { setMeas((l) => l.filter((y) => y.id !== x.m.id)); if (selected === x.m.id) setSelected(null); }}>
+                  <button type="button" class="cv-del" aria-label={`Delete ${x.m.id}`} onClick={() => { hist.change((l) => l.filter((y) => y.id !== x.m.id)); if (selected === x.m.id) setSelected(null); }}>
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
                   </button>
                 </li>
