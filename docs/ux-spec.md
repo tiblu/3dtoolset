@@ -30,6 +30,7 @@ Hash routes (static hosting friendly):
 | `#/` | Home: tool grid (suggested order), recent items |
 | `#/gcode-viewer` | G-code viewer (`?sample=1` opens the built-in sample) |
 | `#/square-tube-end-cap?size=70x70x4&tol=1,1&mat=petg&fit=stiff` | Square tube end cap designer (`mat` defaults to `petg`, `fit` to `stiff`). Overrides add `&plug_len=28…` |
+| `#/about` | About: version and commit, licence, no-warranty notice, what it is built with |
 
 - Small tool state lives in the URL, so "Copy link" reproduces a result exactly.
 - **Global drop:** dropping a file anywhere routes it to the tool that accepts the extension.
@@ -62,6 +63,12 @@ Hash routes (static hosting friendly):
   without a preview shows its icon.
 - Settings: units (mm only in v1), theme (dark default), storage used + clear.
 - Help: keyboard shortcuts overlay (`?`).
+- **About** is a page of its own (`#/about`), linked from the bottom of the burger menu
+  ("About 3D Toolset · free software, GPL-3.0"): version, build day and commit; the GPL
+  statement; an amber no-warranty notice; Source code (that exact commit), Licence text
+  (`LICENSE.txt`, shipped with the app, so it opens offline) and Report a problem; and a
+  "Built with" list with each component's use and licence. The text is in
+  `src/core/about.ts`, shared with `npx 3dtoolset --version`.
 - Phone (< 720 px): same burger + logo; the logo collapses to its icon and the tool name
   truncates. Side panels stack under the viewport; the primary action is pinned to a
   bottom bar.

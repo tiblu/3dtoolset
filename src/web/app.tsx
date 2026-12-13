@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { TOOLS, toolBySlug } from '../core/tools.ts';
 import { handOver, navigate, useRoute } from './router.ts';
 import { Home } from './home.tsx';
+import { AboutPage } from './AboutPage.tsx';
 import { IconBurger, IconCap, IconGear, IconHelp, IconHome, IconLogo, IconSearch, IconShield, TOOL_ICONS } from './icons.tsx';
 import { clearHistory, storageUsed } from './store.ts';
 import { lastUnits } from './units.ts';
@@ -43,13 +44,15 @@ const ALL_EXTS = [...new Set(TOOLS.flatMap((t) => t.accepts ?? []))].join(' ');
 export function App() {
   const route = useRoute();
   const tool = toolBySlug(route.path);
+  const about = route.path === 'about';
+  const title = tool?.name ?? (about ? 'About' : null);
   const [menu, setMenu] = useState(false);
   const [dialog, setDialog] = useState<null | 'settings' | 'help'>(null);
   const [dragName, setDragName] = useState<string | null>(null);
   const burger = useRef<HTMLButtonElement>(null);
 
-  useEffect(() => { document.title = tool ? `${tool.name} · 3D Toolset` : '3D Toolset'; }, [tool]);
-  useEffect(() => { if (route.path && !tool) navigate(''); }, [route.path, tool]);
+  useEffect(() => { document.title = title ? `${title} · 3D Toolset` : '3D Toolset'; }, [title]);
+  useEffect(() => { if (route.path && !tool && !about) navigate(''); }, [route.path, tool, about]);
 
   // keyboard: Ctrl/Cmd+K opens the menu, ? opens help, Esc closes
   useEffect(() => {
@@ -94,7 +97,7 @@ export function App() {
       <header class="topbar">
         <button ref={burger} type="button" class="burger" aria-label="All tools" aria-expanded={menu} aria-controls="tool-menu" onClick={() => setMenu(!menu)}><IconBurger /></button>
         <a href="#/" class="logo" aria-label="3D Toolset, home" onClick={() => setMenu(false)}><IconLogo /><span class="word">3D Toolset</span></a>
-        {tool && <><span aria-hidden="true" class="crumb-sep">/</span><span class="crumb">{tool.name}</span></>}
+        {title && <><span aria-hidden="true" class="crumb-sep">/</span><span class="crumb">{title}</span></>}
         <div class="spacer" />
         <span class="badge-local" title="Files are read in this browser and never uploaded. Works offline after the first visit."><IconShield /><span class="word">Runs on this device</span></span>
         <button type="button" class="icon-btn" aria-label="Settings" onClick={() => setDialog('settings')}><IconGear /></button>
@@ -102,7 +105,7 @@ export function App() {
       </header>
       {menu && <ToolMenu current={route.path} close={(focusBurger) => { setMenu(false); if (focusBurger) burger.current?.focus(); }} />}
       <div class="main-area">
-        {tool ? <LazyPage key={tool.slug} slug={tool.slug} query={route.query} /> : <Home />}
+        {tool ? <LazyPage key={tool.slug} slug={tool.slug} query={route.query} /> : about ? <AboutPage /> : <Home />}
       </div>
       {dialog === 'settings' && <SettingsDialog close={() => setDialog(null)} />}
       {dialog === 'help' && <HelpDialog close={() => setDialog(null)} />}
@@ -158,6 +161,7 @@ function ToolMenu({ current, close }: { current: string; close: (focusBurger: bo
           </ul>
         </div>
         <div class="drawer-note">Esc closes this menu. The CAD Viewer comes first, then the tools that make parts, then the G-code viewer.</div>
+        <a href="#/about" class="menu-link about-link" aria-current={current === 'about' ? 'page' : undefined} onClick={() => close(false)}>About 3D Toolset · free software, GPL-3.0</a>
       </nav>
     </>
   );

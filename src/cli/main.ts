@@ -6,6 +6,7 @@ import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, join, resolve as resolvePath } from 'node:path';
 import { createRequire } from 'node:module';
 import { parseArgs } from 'node:util';
+import { VERSION, versionText } from '../core/about.ts';
 import { downloadName, TOOLS } from '../core/tools.ts';
 import { DEFAULT_SETTINGS, fromOptions, resolve, TOOL_SLUG } from '../core/endcap/settings.ts';
 import { ALLOWED_OVERRIDES } from '../core/endcap/sizing.ts';
@@ -27,7 +28,6 @@ import type { OcctModule } from '../core/cad/brep.ts';
 import { ReadError } from '../core/cad/readers.ts';
 import { MM_PER, normalizeUnits, unitsFor, type LengthUnit, type Precision } from '../core/units.ts';
 
-const VERSION = '0.1.0';
 const EXIT_OK = 0, EXIT_BUILD = 1, EXIT_INPUT = 2;
 
 class CliError extends Error {
@@ -45,6 +45,7 @@ Usage:
   npx 3dtoolset <tool> [options]
   npx 3dtoolset --list          tools, one per line, with what they do
   npx 3dtoolset <tool> --help   options and examples for one tool
+  npx 3dtoolset --version       version, licence and source
 
 Tools:
 ${TOOLS.filter((t) => t.cli).map((t) => `  ${t.cli!.command.padEnd(22)}${t.cli!.summary}`).join('\n')}
@@ -422,7 +423,7 @@ async function cadDrawing(file: string, data: Uint8Array, shown: LengthUnit | un
 export async function main(argv: string[]): Promise<number> {
   const [cmd, ...rest] = argv;
   if (!cmd || cmd === '--help' || cmd === '-h' || cmd === 'help') { out(MAIN_HELP); return cmd ? EXIT_OK : EXIT_INPUT; }
-  if (cmd === '--version' || cmd === '-v') { out(VERSION); return EXIT_OK; }
+  if (cmd === '--version' || cmd === '-v') { out(versionText()); return EXIT_OK; }
   if (cmd === '--list') {
     for (const t of TOOLS) if (t.cli) out(`${t.cli.command}\t${t.cli.summary}\n\texample: ${t.cli.example}`);
     return EXIT_OK;

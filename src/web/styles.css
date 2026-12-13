@@ -88,6 +88,21 @@ kbd { font-family: var(--mono); font-size: 11px; padding: 2px 6px; border-radius
 .home-cli { padding: 14px 16px; border-radius: 12px; background: var(--panel); border: 1px solid var(--border); color: var(--text-2); line-height: 1.6; }
 .home-cli code { color: var(--text-soft); }
 
+/* ---------- about ---------- */
+.about { max-width: 760px; gap: 18px; }
+.about > p { margin: 0; line-height: 1.55; color: var(--text-soft); }
+.about h2 { margin: 0 0 8px; font-size: 16px; }
+.about-head { display: flex; align-items: center; gap: 14px; }
+.about-head svg { flex: none; }
+.about-head h1 { margin-bottom: 4px; }
+.about-warranty { padding: 12px 14px; border-radius: 10px; background: #221B10; border: 1px solid #5A4318; color: var(--text-soft); line-height: 1.5; }
+.about-warranty strong { color: #F5C46B; }
+.about-links { display: flex; flex-wrap: wrap; gap: 8px; }
+.about-parts { width: 100%; border-collapse: collapse; font-size: 13px; }
+.about-parts td { padding: 8px 14px 8px 0; border-top: 1px solid var(--border); vertical-align: top; }
+.about-parts td:last-child { padding-right: 0; white-space: nowrap; }
+.about-link { flex: none; font-size: 13px; font-weight: 400; color: var(--text-2); }
+
 /* ---------- buttons ---------- */
 .btn { min-height: 40px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--border-2); background: transparent; color: var(--text); display: inline-flex; align-items: center; justify-content: center; gap: 8px; font-weight: 500; text-decoration: none; }
 .btn:hover { border-color: #56606C; background: var(--panel-2); }

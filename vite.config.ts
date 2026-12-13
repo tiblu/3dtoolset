@@ -1,18 +1,29 @@
 import { defineConfig } from 'vitest/config';
 import preact from '@preact/preset-vite';
 import { VitePWA } from 'vite-plugin-pwa';
+import { readFileSync } from 'node:fs';
+import { buildDefine } from './build-info.ts';
 import { llmsTxt } from './src/core/tools.ts';
 
 // Static, client-side only. `base: './'` keeps every URL relative, so the same build works
 // on GitHub Pages under /<repo>/, on a custom domain, or opened from any static host.
 export default defineConfig({
   base: './',
+  define: buildDefine(),
   plugins: [
     preact(),
     {
       // plain-text overview for AI agents, from the same tool list as the app
       name: 'llms-txt',
       generateBundle() { this.emitFile({ type: 'asset', fileName: 'llms.txt', source: llmsTxt() }); },
+    },
+    {
+      // the GPL asks for a copy of the licence with the program; the About page links to it
+      name: 'licence-text',
+      generateBundle() { this.emitFile({ type: 'asset', fileName: 'LICENSE.txt', source: readFileSync(new URL('./LICENSE', import.meta.url), 'utf8') }); },
+      configureServer(server) {
+        server.middlewares.use('/LICENSE.txt', (_req, res) => { res.setHeader('Content-Type', 'text/plain; charset=utf-8'); res.end(readFileSync(new URL('./LICENSE', import.meta.url))); });
+      },
     },
     VitePWA({
       registerType: 'autoUpdate',
@@ -65,5 +76,6 @@ export default defineConfig({
     environment: 'node',
     include: ['test/**/*.test.ts'],
     testTimeout: 120_000,
+    hookTimeout: 120_000,
   },
 });
