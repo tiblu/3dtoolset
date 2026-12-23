@@ -8,6 +8,7 @@ import { ToolpathObject, GRADIENT, type ColorMode } from './scene.ts';
 import { replaceQuery, takeHandOver } from '../router.ts';
 import { addRecent } from '../store.ts';
 import { alertToast } from '../app.tsx';
+import { FullViewButton } from '../fullview.tsx';
 import { IconClose, IconDown, IconFile, IconPause, IconPlay, IconReload, IconStepBack, IconStepFwd, IconUp } from '../icons.tsx';
 
 type Loaded = { model: GcodeModel; bytes: Uint8Array; starts: Uint32Array; name: string };
@@ -309,6 +310,7 @@ function Viewer({ data, choose, reload, canReload }: { data: Loaded; choose: () 
       <div class="gcode-layout">
         <main class="preview" aria-label="Toolpath" style="flex: 1 1 auto">
           <div ref={host} class="stage3d" />
+          <FullViewButton />
           <LayerSlider L={L} range={range} z={(i) => m.layers[i].z} onChange={(lo, hi) => { setRange([lo, hi]); if (hi !== range[1]) setSeg(m.layers[hi].end - 1); }} />
           <div class="scrubber floating">
             <button type="button" class="icon-btn" style="width: 34px; height: 34px" aria-label="One move back" onClick={() => stepMove(-1)}><IconStepBack /></button>

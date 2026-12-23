@@ -205,8 +205,14 @@ export class Viewport {
     const w = this.host.clientWidth, h = this.host.clientHeight;
     if (!w || !h) return;
     this.renderer.setSize(w, h, false);
+    // what fitted in the narrower direction still does: turning a phone or going full screen
+    // gives the model more room and never cuts it off
+    const { position } = this.camera, { target } = this.controls;
+    const was = Math.min(1, this.camera.aspect);
     this.camera.aspect = w / h;
+    position.sub(target).multiplyScalar(was / Math.min(1, this.camera.aspect)).add(target);
     this.camera.updateProjectionMatrix();
+    this.controls.update();
     this.render();
   }
 

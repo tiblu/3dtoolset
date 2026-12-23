@@ -11,6 +11,7 @@ import { replaceQuery } from '../router.ts';
 import { addRecent, pref, setPref } from '../store.ts';
 import { CapView, UndoButton } from './CapView.tsx';
 import { alertToast } from '../app.tsx';
+import { FullViewButton } from '../fullview.tsx';
 import { IconCheck, IconChevron, IconUndo, IconCube, IconDownload, IconLink, IconRuler, IconTerminal, IconWarn } from '../icons.tsx';
 
 const COMMON = ['20x20x2', '30x30x2', '40x40x2', '30x40x2', '70x70x4'];
@@ -380,6 +381,7 @@ export function EndCapPage({ query }: { query: string }) {
             <button type="button" role="tab" aria-selected={s.view === '3d'} onClick={() => update({ view: '3d' })}><IconCube />3D</button>
             <button type="button" role="tab" aria-selected={s.view === 'dims'} onClick={() => update({ view: 'dims' })}><IconRuler />Dimensions</button>
           </div>
+          <FullViewButton />
           <div class="spacer" />
           <span role="status" class={`status${busy ? ' busy' : ''}${!r.ok ? ' bad' : ''}`}>
             {!r.ok ? <><IconWarn />Can't build: showing the last good cap</> : busy ? 'Updating…' : <><IconCheck />Model up to date</>}

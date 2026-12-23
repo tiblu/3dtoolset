@@ -11,6 +11,7 @@ import type { LoadedDrawing } from '../../core/cad/info.ts';
 import { formatArea, formatLength, formatNumber, parseLength, UNIT_NAMES, type LengthUnit, type Units } from '../../core/units.ts';
 import { undoKey, useMeasureHistory } from './history.ts';
 import { alertToast } from '../app.tsx';
+import { FullViewButton } from '../fullview.tsx';
 import { PlanView, type Mark2, type Snap2 } from './plan.ts';
 
 type Tool = 'select' | 'distance' | 'radius' | 'angle' | 'path' | 'calibrate';
@@ -476,17 +477,19 @@ export function DrawingView({ loaded, file, units, unitsPanel, openPicker, input
       <main class={`preview cv-stage cv-plan${paper ? ' paper' : ''}`} aria-label="2D drawing" {...dropHandlers}>
         <div class="stage3d" ref={host} />
         <div class="toolbar cv-toolbar">
-          {d.paperEntities > 0 && (
-            <div class="mode floating" role="tablist" aria-label="Layouts">
-              <button type="button" role="tab" aria-selected="true" class="on" title="Layouts (sheets) aren't shown yet">Model</button>
+          <div class="cv-tools">
+            {d.paperEntities > 0 && (
+              <div class="mode floating" role="tablist" aria-label="Layouts">
+                <button type="button" role="tab" aria-selected="true" class="on" title="Layouts (sheets) aren't shown yet">Model</button>
+              </div>
+            )}
+            <div class="mode floating" role="toolbar" aria-label="Measure">
+              {TOOLS.map(([id, label, key, tip]) => (
+                <button key={id} type="button" aria-pressed={tool === id} class={tool === id ? 'tool on' : 'tool'} title={tip} onClick={() => setTool(id)}>
+                  <span>{label}</span><kbd>{key}</kbd>
+                </button>
+              ))}
             </div>
-          )}
-          <div class="mode floating" role="toolbar" aria-label="Measure">
-            {TOOLS.map(([id, label, key, tip]) => (
-              <button key={id} type="button" aria-pressed={tool === id} class={tool === id ? 'tool on' : 'tool'} title={tip} onClick={() => setTool(id)}>
-                <span>{label}</span><kbd>{key}</kbd>
-              </button>
-            ))}
           </div>
           <div class="spacer" />
           {pdf && pdf.pages > 1 && (
@@ -502,6 +505,7 @@ export function DrawingView({ loaded, file, units, unitsPanel, openPicker, input
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" /></svg>
             </button>
           </div>
+          <FullViewButton />
         </div>
         <div class="cv-bottom">
           <div class="cv-hint floating" role="status">
