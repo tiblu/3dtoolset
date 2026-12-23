@@ -155,6 +155,7 @@ function Viewer({ data, choose, reload, canReload }: { data: Loaded; choose: () 
     const t = new ToolpathObject(m);
     tp.current = t;
     v.content.add(t.lines);
+    v.canPickLine = (h) => h.index !== undefined && t.isShown(h.index >> 1);
     const nz = new THREE.Mesh(new THREE.ConeGeometry(0.9, 3, 16).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff }));
     nz.geometry.translate(0, 0, 1.5);
     nozzle.current = nz;

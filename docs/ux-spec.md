@@ -77,11 +77,18 @@ Hash routes (static hosting friendly):
 
 | Input | Action |
 |---|---|
-| Left-drag / one finger | Orbit |
-| Right-drag, Shift+drag / two fingers | Pan |
-| Wheel / pinch | Zoom to cursor |
-| `0` `1` `2` `3` / `F` | Iso, Top, Front, Right / Fit |
-| Double-click | Centre orbit on point |
+| Shift+middle-drag, left-drag / one finger | Orbit |
+| Middle-drag, right-drag, Shift+left-drag / two fingers | Pan |
+| Wheel / pinch | Zoom to cursor (wheel forward zooms in) |
+| Ctrl+Shift+middle-drag | Zoom (up zooms in) |
+| Middle double-click, `F6` | Fit without turning the camera |
+| Shift+middle-click | Orbit around this point; the camera stays put |
+| `0` `1` `2` `3` / `F` | Iso, Top, Front, Right / Fit; the orbit pivot returns to the model's middle |
+| Double-click | Centre the view and the orbit on point |
+
+The mouse follows Autodesk Fusion's default preset: constrained orbit (Z stays up) around a
+pivot that stays on the model when you pan or zoom, and no glide after a drag. Left-drag orbit
+and right-drag pan are extras for people without a middle button or used to other viewers.
 
 Z up, millimetres, bed grid 10 mm. Floating, translucent toolbars inside the viewport.
 

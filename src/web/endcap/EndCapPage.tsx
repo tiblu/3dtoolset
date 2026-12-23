@@ -469,7 +469,7 @@ export function EndCapPage({ query }: { query: string }) {
         )}
 
         <div class="hints">
-          <span class="pill">{s.view === '3d' ? 'Print orientation · hover a part to see its sizes, click it to change them · drag to orbit · right-drag to pan · wheel to zoom' : 'Hover or tab to a dimension to see where it starts and ends · click its value to change it'}</span>
+          <span class="pill">{s.view === '3d' ? 'Print orientation · hover a part to see its sizes, click it to change them · drag or Shift+middle-drag to orbit · right- or middle-drag to pan · wheel to zoom' : 'Hover or tab to a dimension to see where it starts and ends · click its value to change it'}</span>
         </div>
       </main>
     </>

@@ -133,5 +133,12 @@ export class ToolpathObject {
   setMaxSeg(i: number) { this.material.uniforms.uMaxSeg.value = i; }
   setOnlyTop(on: boolean) { this.material.uniforms.uOnlyTop.value = on ? 1 : 0; }
 
+  /** whether segment i is drawn now: the same tests as the vertex shader */
+  isShown(i: number): boolean {
+    const u = this.material.uniforms, layer = this.model.layer[i];
+    return layer >= (u.uOnlyTop.value ? u.uLayerMax.value : u.uLayerMin.value) && layer <= u.uLayerMax.value
+      && i <= u.uMaxSeg.value && !!u.uVis.value[this.model.feature[i]];
+  }
+
   dispose() { this.geom.dispose(); this.material.dispose(); }
 }
