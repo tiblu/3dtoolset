@@ -180,7 +180,8 @@ legend { padding: 0; margin-bottom: 8px; }
 .status.busy { color: var(--text-2); }
 .status.bad { color: var(--error-soft); }
 .stage3d { grid-row: 1 / 4; grid-column: 1; position: relative; min-height: 0; }
-.stage3d canvas { display: block; width: 100%; height: 100%; outline: none; }
+/* absolute: its last size must not keep the stage from getting smaller */
+.stage3d canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; outline: none; }
 .stage3d.dim canvas { opacity: 0.35; filter: grayscale(0.6); }
 .hints { grid-row: 3; grid-column: 1; align-self: end; z-index: 5; padding: 0 16px 16px; display: flex; gap: 8px; flex-wrap: wrap; pointer-events: none; }
 .pill { padding: 6px 10px; border-radius: 999px; background: rgba(21, 24, 29, 0.92); border: 1px solid var(--border); font-size: 12px; color: var(--text-soft); }
@@ -307,6 +308,7 @@ dialog td:first-child { width: 40%; }
   .side { flex: none; max-width: none; border-right: none; border-bottom: 1px solid var(--border); order: 2; }
   .preview { order: 1; min-height: 70vh; }
   .stage3d { min-height: 60vh; }
+  .code-panel { order: 2; }
   .sheet { overflow: visible; }
   .toolbar { padding: 10px; gap: 8px; }
   .status { display: none; }
@@ -317,6 +319,24 @@ dialog td:first-child { width: 40%; }
 @media (max-width: 1000px) {
   .side { flex-basis: 300px; }
 }
+
+
+/* ---------- full screen (fullview.tsx): for touch screens; a computer has F11 ---------- */
+.full-btn { display: none; flex: none; width: 46px; height: 46px; padding: 0; place-items: center; border-radius: 10px; color: var(--text); }
+.toolbar .full-btn { margin-left: auto; }
+.preview > .full-btn { position: absolute; z-index: 5; top: 16px; right: 16px; }
+@media (max-width: 720px), (pointer: coarse) {
+  .full-btn { display: grid; }
+}
+@media (max-width: 720px) {
+  .preview > .full-btn { top: 10px; right: 10px; }
+}
+.full-view { overflow: hidden; }
+.full-view .topbar, .full-view .toolbar .menu-wrap { display: none; }
+.full-view .full-btn { display: grid; }
+.full-view .preview { position: fixed; inset: 0; z-index: 30; min-height: 0; background-color: var(--bg);
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+.full-view .stage3d { min-height: 0; }
 
 /* ---------- sizes on the 3D model (end cap) ---------- */
 .part-dim { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; z-index: 2; }
@@ -390,6 +410,7 @@ dialog td:first-child { width: 40%; }
 .cv-formats b { flex: 0 0 88px; color: var(--text-soft); font-weight: 500; }
 .cv-formats span { color: var(--text-2); }
 .cv-stage { overflow: hidden; }
+.cv-tools { display: contents; }
 .cv-toolbar { gap: 8px; }
 .cv-toolbar .mode button { border: none; }
 .cv-toolbar .mode button.on { background: #2A3038; color: var(--text); font-weight: 600; }
@@ -428,8 +449,7 @@ dialog td:first-child { width: 40%; }
   .cv { flex-direction: column; }
   .cv-side { flex: none; max-width: none; border-right: none; border-top: 1px solid var(--border); order: 2; }
   .cv-stage { order: 1; min-height: 75vh; }
-  .cv-toolbar .mode button { padding: 0 8px; }
-  .cv-face { z-index: 6; }
+  .cv-bottom.under-card .cv-hint { display: none; } /* the card takes its place */
   .cv-face .part-card dl > div { min-height: 24px; }
   .cv-hint .chips { display: none; }
   .cv-guesses { grid-template-columns: 1fr; }
@@ -462,3 +482,14 @@ dialog td:first-child { width: 40%; }
 .cv-cal .t { font-weight: 600; }
 .cv-cal input { min-height: 36px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line, #2A3038); background: var(--panel-2, #14181D); color: inherit; font-size: 14px; }
 .progress .track div.indeterminate { animation: none; width: 100%; opacity: 0.5; } }
+
+/* ---------- CAD Viewer toolbar on a phone: measuring and display share one line that scrolls sideways ---------- */
+@media (max-width: 720px), (pointer: coarse) and (max-height: 500px) {
+  .cv-toolbar .mode { flex: none; }
+  .cv-toolbar .mode button { padding: 0 8px; }
+  .cv-tools { order: 1; flex: 1 1 100%; min-width: 0; display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; margin: 0 -10px; padding: 0 10px; }
+  .cv-tools .spacer, .cv-stage .cv-tools .mode kbd { display: none; }
+}
+@media (pointer: coarse) and (min-width: 721px) and (max-height: 500px) { /* a phone on its side: one line in all */
+  .full-view .cv-tools { order: 0; flex: 1 1 0; margin: 0; padding: 0; }
+}

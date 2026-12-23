@@ -40,6 +40,8 @@ export const IconDown = (p: P) => <I size={14} {...p}><path d="m6 9 6 6 6-6" /><
 export const IconReload = (p: P) => <I size={16} {...p}><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7" /></I>;
 export const IconUndo = (p: P) => <I size={16} {...p}><path d="M9 14 4 9l5-5" /><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" /></I>;
 export const IconClose = (p: P) => <I size={16} {...p}><path d="M6 6l12 12M18 6 6 18" /></I>;
+export const IconExpand = (p: P) => <I {...p}><path d="M15 4h5v5M20 4l-6.5 6.5M9 20H4v-5M4 20l6.5-6.5" /></I>;
+export const IconCollapse = (p: P) => <I {...p}><path d="M18.5 10.5h-5v-5M13.5 10.5 20 4M5.5 13.5h5v5M10.5 13.5 4 20" /></I>;
 export const IconWarn = (p: P) => <I size={16} {...p}><path d="M12 3 2 20h20z" /><path d="M12 10v4M12 17h.01" /></I>;
 
 export const TOOL_ICONS: Record<string, ComponentType<{ size?: number }>> = {

@@ -18,6 +18,7 @@ import {
   type LengthUnit, type Precision, type Units,
 } from '../../core/units.ts';
 import { alertToast } from '../app.tsx';
+import { FullViewButton } from '../fullview.tsx';
 import { IconDownload } from '../icons.tsx';
 import { replaceQuery, takeHandOver } from '../router.ts';
 import { addRecent, groundOf, pref, rememberGround, setPref, updateRecent } from '../store.ts';
@@ -790,17 +791,20 @@ export function CadViewerPage({ query }: { query: string }) {
               </button>
             )}
           </div>
-          <div class="mode floating" role="toolbar" aria-label="Measure">
-            {TOOLS.filter(([id]) => usable(id)).map(([id, label, key, tip]) => (
-              <button key={id} type="button" aria-pressed={tool === id} class={tool === id ? 'tool on' : 'tool'} title={`${tip} (${key})`} onClick={() => chooseTool(id)}>
-                <span>{label}</span><kbd>{key}</kbd>
-              </button>
-            ))}
-          </div>
-          <div class="spacer" />
-          <div class="mode floating" role="toolbar" aria-label="Display">
-            <button type="button" aria-pressed={sizeBox} class={sizeBox ? 'on' : ''} onClick={() => setSizeBox(!sizeBox)}>Size box</button>
-            {st.triangles > 0 && <button type="button" aria-pressed={edges} class={edges ? 'on' : ''} onClick={() => setEdges(!edges)}>Edges</button>}
+          <FullViewButton />
+          <div class="cv-tools">
+            <div class="mode floating" role="toolbar" aria-label="Measure">
+              {TOOLS.filter(([id]) => usable(id)).map(([id, label, key, tip]) => (
+                <button key={id} type="button" aria-pressed={tool === id} class={tool === id ? 'tool on' : 'tool'} title={`${tip} (${key})`} onClick={() => chooseTool(id)}>
+                  <span>{label}</span><kbd>{key}</kbd>
+                </button>
+              ))}
+            </div>
+            <div class="spacer" />
+            <div class="mode floating" role="toolbar" aria-label="Display">
+              <button type="button" aria-pressed={sizeBox} class={sizeBox ? 'on' : ''} onClick={() => setSizeBox(!sizeBox)}>Size box</button>
+              {st.triangles > 0 && <button type="button" aria-pressed={edges} class={edges ? 'on' : ''} onClick={() => setEdges(!edges)}>Edges</button>}
+            </div>
           </div>
         </div>
 
@@ -826,7 +830,7 @@ export function CadViewerPage({ query }: { query: string }) {
           </div>
         )}
 
-        <div class="cv-bottom">
+        <div class={`cv-bottom${face && tool === 'face' ? ' under-card' : ''}`}>
           <div class="cv-hint floating" role="status">
             <div><b>{curTool[1]}</b> <span class="muted">{pendingHint ?? curTool[3]}</span></div>
             {tool !== 'select' && tool !== 'face' && tool !== 'ground' && st.triangles > 0 && (

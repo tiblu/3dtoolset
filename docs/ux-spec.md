@@ -71,7 +71,8 @@ Hash routes (static hosting friendly):
   `src/core/about.ts`, shared with `npx 3dtoolset --version`.
 - Phone (< 720 px): same burger + logo; the logo collapses to its icon and the tool name
   truncates. Side panels stack under the viewport; the primary action is pinned to a
-  bottom bar.
+  bottom bar. In the CAD Viewer, measuring and display tools share one line that scrolls
+  sideways, and the hint gives way to the card of the face that was tapped.
 
 ## 4. Shared 3D viewport
 
@@ -91,6 +92,12 @@ pivot that stays on the model when you pan or zoom, and no glide after a drag. L
 and right-drag pan are extras for people without a middle button or used to other viewers.
 
 Z up, millimetres, bed grid 10 mm. Floating, translucent toolbars inside the viewport.
+
+**Full screen** (touch screens and narrow windows; a computer has F11): a button at the top
+right of every viewport leaves only the view and its tools: no app header, no side panels, no
+browser or system bars. Back, a swipe from the edge or the same button return to the same
+place on the page. iPhones don't let a page hide the browser's bars, so there the view fills
+the window. A resized view keeps what fitted in its narrower direction, so nothing is cut off.
 
 ## 5. Tool 1 — G-code viewer
 

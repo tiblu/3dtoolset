@@ -49,6 +49,9 @@ export function FaceOverlay({ scene, pick, pinned, units, onKeep, onGround, onCl
 
     // labels: beside the middle of their line, slid along it when something is in the way
     const taken = [{ x0: x, y0: y, x1: x + cw, y1: y + ch }];
+    // on a phone the toolbar is as wide as the view
+    const bar = w < 560 ? c.closest('.cv-stage')?.querySelector<HTMLElement>('.cv-toolbar') : null;
+    if (bar) taken.push({ x0: 0, y0: 0, x1: w, y1: bar.offsetHeight });
     lines.forEach(({ a, b, ea, eb }, i) => {
       const g = s.children[i], set = (n: number, at: Record<string, number | string>) => { for (const k in at) g?.children[n]?.setAttribute(k, String(at[k])); };
       set(0, { x1: ea[0], y1: ea[1], x2: a[0], y2: a[1] });
