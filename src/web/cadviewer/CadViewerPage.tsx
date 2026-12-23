@@ -20,7 +20,7 @@ import {
 import { alertToast } from '../app.tsx';
 import { IconDownload } from '../icons.tsx';
 import { replaceQuery, takeHandOver } from '../router.ts';
-import { addRecent, pref, setPref, updateRecent } from '../store.ts';
+import { addRecent, groundOf, pref, rememberGround, setPref, updateRecent } from '../store.ts';
 import { lastUnits, setLastUnits } from '../units.ts';
 import type { ViewName } from '../viewport.ts';
 import { CadScene, type Drawing, type MeshData, type Snap } from './scene.ts';
@@ -247,7 +247,9 @@ export function CadViewerPage({ query }: { query: string }) {
         } else setBanner(null);
         setUnits(u); setSource(s);
         setDrawing(null);
-        setLoaded({ model, mesh, file: src.file ?? null, sampleBytes: m.bytes, turn: IDENTITY, asFiled: { positions: mesh.positions, circles: mesh.circles } });
+        const filed: Loaded = { model, mesh, file: src.file ?? null, sampleBytes: m.bytes, turn: IDENTITY, asFiled: { positions: mesh.positions, circles: mesh.circles } };
+        const ground = src.file && groundOf(src.file);
+        setLoaded(ground ? turned(filed, ground as unknown as M3) : filed);
         // a point cloud has no faces to click
         if (!model.stats.triangles) setTool((t) => (t === 'face' || t === 'ground' ? 'distance' : t));
         setPhase('loaded');
@@ -400,12 +402,13 @@ export function CadViewerPage({ query }: { query: string }) {
   const isFlat = (s: Snap) => s.tri < 0 || !loadedRef.current?.mesh.faces || scene.current!.flatFace(s.tri).planar;
   const cylinderAt = (s: Snap) => (s.kind === 'face' && s.tri >= 0 && loadedRef.current?.mesh.faces ? scene.current!.cylinder(scene.current!.flatFace(s.tri), s.point) : null);
 
-  /** Turns the model, and the measurements with it. */
+  /** Turns the model, and the measurements with it. The file opens this way up next time. */
   const turnTo = (l: Loaded, step: M3, turn: M3) => {
     const next = turned(l, turn);
     hist.mapAll((m) => moveMeas(m, step, 1, next.mesh));
     cancelPending();
     setLoaded(next);
+    if (l.file) rememberGround(l.file, next.turn === IDENTITY ? null : next.turn);
   };
   const standOn = (s: FaceShape) => {
     const l = loadedRef.current;
@@ -606,7 +609,7 @@ export function CadViewerPage({ query }: { query: string }) {
   };
   const downloadStl = () => {
     if (!loaded) return;
-    const bytes = toBinarySTL({ positions: loaded.model.positions, indices: loaded.model.indices }, `${loaded.model.name} in mm, from 3D Toolset`);
+    const bytes = toBinarySTL({ positions: loaded.asFiled.positions, indices: loaded.model.indices }, `${loaded.model.name} in mm, from 3D Toolset`);
     const stem = loaded.model.name.replace(/\.[^.]+$/, '');
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'model/stl' }));
@@ -702,7 +705,7 @@ export function CadViewerPage({ query }: { query: string }) {
           <div class="hint">{fileLine}</div>
           <div class="row">
             <button type="button" class="btn small" onClick={openPicker}>Open another</button>
-            {st.triangles > 0 && <button type="button" class="btn small" onClick={downloadStl} title="Binary STL in millimetres, the way up it stands here">Download STL</button>}
+            {st.triangles > 0 && <button type="button" class="btn small" onClick={downloadStl} title="Binary STL in millimetres, the way up it is in the file">Download STL</button>}
           </div>
         </section>
 
