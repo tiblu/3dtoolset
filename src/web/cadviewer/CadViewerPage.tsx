@@ -399,7 +399,7 @@ export function CadViewerPage({ query }: { query: string }) {
     const move = (e: PointerEvent) => {
       last = e;
       if (raf) return;
-      raf = requestAnimationFrame(() => { raf = 0; if (last && scene.current && !down) onHover(pickFor(last)); });
+      raf = requestAnimationFrame(() => { raf = 0; if (last && scene.current && !last.buttons) onHover(pickFor(last)); });
     };
     const pd = (e: PointerEvent) => { if (e.button === 0) down = { x: e.clientX, y: e.clientY }; };
     const pu = (e: PointerEvent) => {
