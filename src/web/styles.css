@@ -396,7 +396,7 @@ dialog td:first-child { width: 40%; }
 .cv-toolbar .mode button.tool.on { background: var(--accent); color: var(--on-accent); }
 .cv-toolbar .mode kbd { padding: 0 4px; font-size: 11px; }
 .cv-toolbar .mode button.tool.on kbd { border-color: rgba(19, 32, 0, 0.3); color: var(--on-accent); }
-@media (max-width: 1435px) { .cv-toolbar .mode kbd { display: none; } } /* keeps the toolbar on one line; the keys are in the tooltips */
+@media (max-width: 1435px) { .cv-stage:not(.cv-plan) .cv-toolbar .mode kbd { display: none; } } /* keeps the toolbar on one line; the keys are in the tooltips */
 .cv-overlay { grid-row: 1 / 4; grid-column: 1; position: relative; pointer-events: none; z-index: 3; overflow: hidden; }
 .cv-overlay > * { position: absolute; left: 0; top: 0; white-space: nowrap; }
 .box-label { padding: 3px 8px; border-radius: 6px; background: var(--panel-2); border: 1px solid var(--border-2); font: 13px var(--mono); color: var(--text); }
