@@ -8,6 +8,7 @@ import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.j
 import { MeshBVH } from 'three-mesh-bvh';
 import { Viewport } from '../viewport.ts';
 import { closestOnSegment, cylinderOf, flatRegion, type Circle, type FaceRegion, type V3 } from '../../core/cad/measure.ts';
+import { faceCentre, faceCorners, faceDims, measureFace, type FaceDim, type FaceShape } from '../../core/cad/face.ts';
 import { triNormal } from '../../core/cad/mesh.ts';
 
 export type SnapKind = 'vertex' | 'centre' | 'midpoint' | 'edge' | 'face' | 'point' | 'free';
@@ -48,24 +49,27 @@ export class CadScene {
   private boxEnds: [THREE.Vector3, THREE.Vector3][] = [];
   private measGroup = new THREE.Group();
   private hoverGroup = new THREE.Group();
+  private faceGroup = new THREE.Group();
   private labels = new Map<string, HTMLElement>();
   private drawings: Drawing[] = [];
   private hoverLabel: HTMLElement;
   private hoverAt: THREE.Vector3 | null = null;
   private axes: SVGSVGElement | null = null;
   onLabelClick?: (id: string) => void;
+  /** after the camera moved: whoever draws over the view puts it back in place */
+  onPlace?: () => void;
 
   constructor(host: HTMLElement, overlay: HTMLElement) {
     this.vp = new Viewport(host);
     this.overlay = overlay;
     this.vp.content.add(this.model);
     // measurements and hover marks aren't part of the model: fit() and double-click ignore them
-    this.vp.scene.add(this.boxGroup, this.measGroup, this.hoverGroup);
+    this.vp.scene.add(this.boxGroup, this.measGroup, this.hoverGroup, this.faceGroup);
     this.hoverLabel = document.createElement('div');
     this.hoverLabel.className = 'snap-tip';
     this.hoverLabel.hidden = true;
     overlay.appendChild(this.hoverLabel);
-    this.vp.onBeforeRender = () => this.placeLabels();
+    this.vp.onBeforeRender = () => { this.placeLabels(); this.onPlace?.(); };
   }
 
   setAxes(svg: SVGSVGElement | null) { this.axes = svg; this.vp.render(); }
@@ -202,6 +206,14 @@ export class CadScene {
     this.vp.render();
   }
 
+  /** The face being looked at with the Face or Ground tool. The size box's labels make way for its own. */
+  tintFace(tris: number[] | null, quiet = false) {
+    disposeGroup(this.faceGroup);
+    if (tris && this.data) this.faceGroup.add(facesObj(this.data, tris, 0.62));
+    this.overlay.classList.toggle('quiet', !!tris && !quiet);
+    this.vp.render();
+  }
+
   private dotSize() { return 9; }
 
   // ---------- picking ----------
@@ -290,6 +302,36 @@ export class CadScene {
   flatFace(tri: number): FaceRegion {
     const d = this.data!;
     return flatRegion(d.positions, d.indices, d.neighbours, tri, 1, d.faces);
+  }
+
+  /** What the face under a triangle is and its sizes, as seen from the camera. */
+  measureFace(tri: number): { shape: FaceShape; tris: number[] } {
+    return measureFace(this.data!, tri, this.vp.camera.position.toArray() as V3);
+  }
+
+  screen() { const el = this.vp.renderer.domElement; return { w: el.clientWidth, h: el.clientHeight }; }
+
+  toScreen(p: V3): [number, number] {
+    const { w, h } = this.screen();
+    const v = new THREE.Vector3(...p).project(this.vp.camera);
+    return [((v.x + 1) / 2) * w, ((1 - v.y) / 2) * h];
+  }
+
+  faceCorners(s: FaceShape) { return faceCorners(s); }
+
+  /** A face's dimensions placed for the camera now: on the near side, clear of the part, in view. */
+  faceDims(s: FaceShape): FaceDim[] {
+    const cam = this.vp.camera, { w, h } = this.screen();
+    cam.updateMatrixWorld();
+    const eye = cam.position.toArray() as V3;
+    const depth = Math.max(-new THREE.Vector3(...faceCentre(s)).applyMatrix4(cam.matrixWorldInverse).z, cam.near);
+    const mmPerPx = (2 * depth * Math.tan(THREE.MathUtils.degToRad(cam.fov / 2))) / Math.max(h, 1);
+    const [cx, cy] = this.toScreen(this.vp.bounds().getCenter(new THREE.Vector3()).toArray() as V3);
+    return faceDims(s, eye, 26 * mmPerPx, (p) => {
+      const [x, y] = this.toScreen(p);
+      const out = x < 30 || x > w - 30 || y < 80 || y > h - 30;
+      return Math.hypot(x - cx, y - cy) - cam.position.distanceTo(new THREE.Vector3(...p)) / mmPerPx - (out ? 1e4 : 0);
+    });
   }
 
   /** The cylinder a curved B-rep face lies on, as one of its round edges. */

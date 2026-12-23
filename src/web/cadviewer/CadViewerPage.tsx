@@ -8,6 +8,8 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { LoadedDrawing, LoadedModel } from '../../core/cad/info.ts';
 import { reassumeDrawing, reassumeUnit, setPdfScale } from '../../core/cad/info.ts';
 import { circleFrom3, cornerAngle, distance, faceAngle, faceGap, unpackCircles, type Circle, type V3 } from '../../core/cad/measure.ts';
+import { curvedShape, faceCentre, faceSizes, faceTitle, moveCircle, moveFace, type FaceShape } from '../../core/cad/face.ts';
+import { compose, faceDown, IDENTITY, isIdentity, rotate, rotatePositions, type M3 } from '../../core/cad/orient.ts';
 import { extOf } from '../../core/cad/readers.ts';
 import { toBinarySTL } from '../../core/mesh/stl.ts';
 import { downloadName, toolBySlug } from '../../core/tools.ts';
@@ -18,23 +20,27 @@ import {
 import { alertToast } from '../app.tsx';
 import { IconDownload } from '../icons.tsx';
 import { replaceQuery, takeHandOver } from '../router.ts';
-import { addRecent, pref, setPref, updateRecent } from '../store.ts';
+import { addRecent, groundOf, pref, rememberGround, setPref, updateRecent } from '../store.ts';
 import { lastUnits, setLastUnits } from '../units.ts';
 import type { ViewName } from '../viewport.ts';
 import { CadScene, type Drawing, type MeshData, type Snap } from './scene.ts';
+import { FaceOverlay, sizeText, type FacePick } from './FaceOverlay.tsx';
 import { undoKey, useMeasureHistory } from './history.ts';
 import { sameUnits, UnitsPanel } from './UnitsPanel.tsx';
 import { DrawingView } from './DrawingView.tsx';
 
 const SLUG = 'cad-viewer';
-type Tool = 'select' | 'distance' | 'diameter' | 'angle' | 'area';
+type Tool = 'face' | 'select' | 'distance' | 'diameter' | 'angle' | 'area' | 'ground';
 const TOOLS: [Tool, string, string, string][] = [
+  ['face', 'Face', 'I', 'Point at a face to see its size: length and width, hole or boss diameter, edge radius. Click to hold it.'],
   ['select', 'Select', 'S', 'Turn the part and pick a measurement: click its label. Del removes it.'],
   ['distance', 'Distance', 'M', 'Click two points, edges or faces. Two parallel faces give their gap: wall thickness.'],
   ['diameter', 'Diameter', 'D', 'Click a round edge, or three points on a curve. Shows Ø, R and the centre.'],
   ['angle', 'Angle', 'A', 'Click two flat faces, or three points with the corner in the middle.'],
   ['area', 'Area', 'R', 'Click a flat face. Shift-click adds more faces to the total.'],
 ];
+/** Not a measurement: it sits with the camera buttons, and goes back to the tool before it. */
+const GROUND: (typeof TOOLS)[number] = ['ground', 'Ground', 'G', 'Click the flat face the part should stand on. Esc cancels.'];
 const SNAP_NAMES: Record<Snap['kind'], string> = { vertex: 'Corner', centre: 'Circle centre', midpoint: 'Middle of edge', edge: 'Edge', face: 'Face', point: 'Point', free: 'Free point' };
 
 type Meas =
@@ -43,9 +49,14 @@ type Meas =
   | { id: string; kind: 'diameter'; c: Circle; how: string }
   | { id: string; kind: 'angle'; n1: V3; n2: V3; a: V3; b: V3 }
   | { id: string; kind: 'corner'; a: V3; b: V3; c: V3 }
-  | { id: string; kind: 'area'; tris: number[]; area: number; at: V3; faces: number };
+  | { id: string; kind: 'area'; tris: number[]; area: number; at: V3; faces: number }
+  | { id: string; kind: 'face'; shape: FaceShape; tris: number[] };
 
-interface Loaded { model: LoadedModel; mesh: MeshData; file: File | null; sampleBytes: Uint8Array | null }
+interface Loaded {
+  model: LoadedModel; mesh: MeshData; file: File | null; sampleBytes: Uint8Array | null;
+  /** how the model is turned from the way it is in the file, and the geometry as the file has it */
+  turn: M3; asFiled: { positions: Float32Array; circles: Circle[] };
+}
 
 const add = (a: V3, b: V3, s = 1): V3 => [a[0] + b[0] * s, a[1] + b[1] * s, a[2] + b[2] * s];
 const mid = (a: V3, b: V3): V3 => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2];
@@ -53,15 +64,30 @@ const scaleV = (a: V3, f: number): V3 => [a[0] * f, a[1] * f, a[2] * f];
 const deg = (v: number) => `${v.toFixed(1)}°`;
 const kb = (n: number) => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
 
-function scaleMeas(m: Meas, f: number): Meas {
+/** The measurement on the model turned by `r` and scaled by `f`; `mesh` is the model after that. */
+function moveMeas(m: Meas, r: M3, f: number, mesh: MeshData): Meas {
+  const p = (a: V3) => scaleV(rotate(r, a), f);
   switch (m.kind) {
-    case 'distance': return { ...m, a: scaleV(m.a, f), b: scaleV(m.b, f) };
-    case 'gap': return { ...m, a: scaleV(m.a, f), b: scaleV(m.b, f) };
-    case 'diameter': return { ...m, c: { ...m.c, center: scaleV(m.c.center, f), radius: m.c.radius * f } };
-    case 'angle': return { ...m, a: scaleV(m.a, f), b: scaleV(m.b, f) };
-    case 'corner': return { ...m, a: scaleV(m.a, f), b: scaleV(m.b, f), c: scaleV(m.c, f) };
-    case 'area': return { ...m, area: m.area * f * f, at: scaleV(m.at, f) };
+    case 'distance': return { ...m, a: p(m.a), b: p(m.b) };
+    case 'gap': return { ...m, a: p(m.a), b: p(m.b), n: rotate(r, m.n) };
+    case 'diameter': return { ...m, c: moveCircle(m.c, r, f) };
+    case 'angle': return { ...m, a: p(m.a), b: p(m.b), n1: rotate(r, m.n1), n2: rotate(r, m.n2) };
+    case 'corner': return { ...m, a: p(m.a), b: p(m.b), c: p(m.c) };
+    case 'area': return { ...m, area: m.area * f * f, at: p(m.at) };
+    case 'face': return { ...m, shape: m.shape.kind === 'curved' ? curvedShape(mesh.positions, mesh.indices, m.tris) : moveFace(m.shape, r, f) };
   }
+}
+
+/** The file's model turned by `turn`: positions, round edges and bounding box. */
+function turned(l: Loaded, turn: M3): Loaded {
+  const same = isIdentity(turn);
+  const positions = same ? l.asFiled.positions : rotatePositions(l.asFiled.positions, turn);
+  const circles = same ? l.asFiled.circles : l.asFiled.circles.map((c) => moveCircle(c, turn));
+  return {
+    ...l, turn: same ? IDENTITY : turn,
+    model: { ...l.model, positions, stats: { ...l.model.stats, bbox: boundsOf(positions) } },
+    mesh: { ...l.mesh, positions, circles },
+  };
 }
 
 /** Value, kind name, detail line and 3D drawing of a measurement, in the units shown. */
@@ -94,10 +120,26 @@ function describe(m: Meas, u: Units, selected: boolean): { kind: string; value: 
       return { kind: 'Angle', value: deg(a), detail: 'three points, corner in the middle',
         drawing: { ...base, lines: [m.a, m.b, m.b, m.c], dots: [m.a, m.b, m.c], label: `${m.id} ${deg(a)}`, at: m.b } };
     }
+    case 'face': {
+      const [first, ...rest] = faceSizes(m.shape);
+      const second = rest[0] && rest[0].id !== 'hole' && rest[0].id !== 'boss' ? rest[0] : null;
+      const value = m.shape.kind === 'curved' ? formatArea(m.shape.area, u)
+        : !second ? sizeText(first, u)
+        : first.id === 'diameter' || first.id === 'radius' ? `${first.id === 'radius' ? 'R' : 'Ø'} ${formatSize([first.mm, second.mm], u)}` : formatSize([first.mm, second.mm], u);
+      const detail = [...faceSizes(m.shape).map((s) => `${s.label.toLowerCase()} ${sizeText(s, u)}`), ...(m.shape.kind === 'curved' ? [] : [`area ${formatArea(m.shape.area, u)}`])].join(' · ');
+      return { kind: faceTitle(m.shape).title, value, detail, drawing: { ...base, tris: m.tris, label: `${m.id} ${value}`, at: faceCentre(m.shape) } };
+    }
     case 'area':
       return { kind: 'Area', value: formatArea(m.area, u), detail: m.faces === 1 ? 'one face' : `${m.faces} faces`,
         drawing: { ...base, tris: m.tris, label: `${m.id} ${formatArea(m.area, u)}`, at: m.at } };
   }
+}
+
+function boundsOf(P: Float32Array): LoadedModel['stats']['bbox'] {
+  if (!P.length) return null;
+  const min: V3 = [Infinity, Infinity, Infinity], max: V3 = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < P.length; i++) { const k = i % 3; if (P[i] < min[k]) min[k] = P[i]; if (P[i] > max[k]) max[k] = P[i]; }
+  return { min, max };
 }
 
 /** A file without units: guess from its size. Read as mm, under 12 units across is small enough that inches are likelier. */
@@ -114,7 +156,11 @@ export function CadViewerPage({ query }: { query: string }) {
   const [units, setUnits] = useState<Units>(lastUnits);
   const [source, setSource] = useState<'file' | 'choice' | 'last'>('last');
   const [banner, setBanner] = useState<{ remember: boolean } | null>(null);
-  const [tool, setTool] = useState<Tool>('distance');
+  const [tool, setTool] = useState<Tool>('face');
+  /** the tool to go back to after Ground */
+  const before = useRef<Tool>('face');
+  const [faceHover, setFaceHover] = useState<FacePick | null>(null);
+  const [facePin, setFacePin] = useState<FacePick | null>(null);
   const hist = useMeasureHistory<Meas>();
   const meas = hist.list;
   const [selected, setSelected] = useState<string | null>(null);
@@ -146,7 +192,7 @@ export function CadViewerPage({ query }: { query: string }) {
     const remembered = opts.current.assume ?? pref<LengthUnit | null>(`cad.assume.${ext}`, null);
     const assume = remembered ?? 'mm';
     setPhase('loading'); setStep('Reading the file'); setError(null);
-    hist.reset(); setSelected(null); pending.current = []; setPendingN(0); setHidden(new Set()); setPct(null);
+    hist.reset(); setSelected(null); pending.current = []; setPendingN(0); setHidden(new Set()); setPct(null); setFaceHover(null); setFacePin(null);
     const w = new Worker(new URL('./load.worker.ts', import.meta.url), { type: 'module' });
     worker.current = w;
     w.onmessage = (e: MessageEvent) => {
@@ -201,7 +247,11 @@ export function CadViewerPage({ query }: { query: string }) {
         } else setBanner(null);
         setUnits(u); setSource(s);
         setDrawing(null);
-        setLoaded({ model, mesh, file: src.file ?? null, sampleBytes: m.bytes });
+        const filed: Loaded = { model, mesh, file: src.file ?? null, sampleBytes: m.bytes, turn: IDENTITY, asFiled: { positions: mesh.positions, circles: mesh.circles } };
+        const ground = src.file && groundOf(src.file);
+        setLoaded(ground ? turned(filed, ground as unknown as M3) : filed);
+        // a point cloud has no faces to click
+        if (!model.stats.triangles) setTool((t) => (t === 'face' || t === 'ground' ? 'distance' : t));
         setPhase('loaded');
         opts.current = {};
         if (src.file) {
@@ -282,6 +332,12 @@ export function CadViewerPage({ query }: { query: string }) {
   const described = useMemo(() => meas.map((m) => ({ m, ...describe(m, units, m.id === selected) })), [meas, units, selected]);
   useEffect(() => { scene.current?.setDrawings(described.map((d) => d.drawing)); }, [described, phase]);
 
+  // the face held by a click, else the one under the cursor
+  const face = facePin ?? faceHover;
+  useEffect(() => { scene.current?.tintFace(face?.tris ?? null, tool === 'ground'); }, [face, tool, phase]);
+  // a hidden part takes its face along; a turned or rescaled model has new ones
+  useEffect(() => { hovered.current = null; setFaceHover(null); setFacePin(null); }, [hidden, loaded?.mesh.positions]);
+
   // ---------- picking ----------
   const toolRef = useRef(tool); toolRef.current = tool;
   const unitsRef = useRef(units); unitsRef.current = units;
@@ -308,9 +364,27 @@ export function CadViewerPage({ query }: { query: string }) {
     return SNAP_NAMES[s.kind];
   };
 
+  /** The last face measured under the cursor, kept: measuring a big curved one takes a moment. */
+  const hovered = useRef<{ pick: FacePick; on: Set<number> } | null>(null);
+  const hoverFace = (s: Snap | null): FacePick | null => {
+    let pick: FacePick | null = null;
+    if (s && s.tri >= 0) {
+      if (!hovered.current?.on.has(s.tri)) { const f = scene.current!.measureFace(s.tri); hovered.current = { pick: f, on: new Set(f.tris) }; }
+      pick = hovered.current!.pick;
+    }
+    setFaceHover(pick);
+    return pick;
+  };
+
   const onHover = (s: Snap | null) => {
     const sc = scene.current!;
     const t = toolRef.current;
+    if (t === 'face') { hoverFace(s); return; }
+    if (t === 'ground') {
+      const f = hoverFace(s);
+      sc.setHover(f ? s : null, [], null, !f ? '' : f.shape.kind === 'flat' ? 'Stand it on this face' : 'Curved: pick a flat face');
+      return;
+    }
     const cyl = t === 'diameter' && s && !s.circle && !pending.current.length ? cylinderAt(s) : null;
     sc.setHover(s, pending.current.map((p) => p.point), t === 'diameter' ? (s?.circle ?? cyl) : null,
       t === 'select' ? '' : cyl ? `Cylindrical face · Ø ${formatLength(cyl.radius * 2, unitsRef.current)}` : hoverTip(s));
@@ -328,10 +402,42 @@ export function CadViewerPage({ query }: { query: string }) {
   const isFlat = (s: Snap) => s.tri < 0 || !loadedRef.current?.mesh.faces || scene.current!.flatFace(s.tri).planar;
   const cylinderAt = (s: Snap) => (s.kind === 'face' && s.tri >= 0 && loadedRef.current?.mesh.faces ? scene.current!.cylinder(scene.current!.flatFace(s.tri), s.point) : null);
 
+  /** Turns the model, and the measurements with it. The file opens this way up next time. */
+  const turnTo = (l: Loaded, step: M3, turn: M3) => {
+    const next = turned(l, turn);
+    hist.mapAll((m) => moveMeas(m, step, 1, next.mesh));
+    cancelPending();
+    setLoaded(next);
+    if (l.file) rememberGround(l.file, next.turn === IDENTITY ? null : next.turn);
+  };
+  const standOn = (s: FaceShape) => {
+    const l = loadedRef.current;
+    if (!l) return;
+    if (s.kind !== 'flat') { alertToast('That face is curved. Pick a flat face for the part to stand on.'); return; }
+    const step = faceDown(s.normal, s.lu >= s.lv ? s.u : s.v);
+    if (isIdentity(step)) alertToast('The part already stands that way up.');
+    else turnTo(l, step, compose(step, l.turn));
+    if (toolRef.current === 'ground') setTool(before.current);
+  };
+  const turnBack = () => {
+    const l = loadedRef.current;
+    if (!l) return;
+    const t = l.turn;
+    turnTo(l, [t[0], t[3], t[6], t[1], t[4], t[7], t[2], t[5], t[8]], IDENTITY);
+  };
+  const chooseTool = (t: Tool) => {
+    const now = toolRef.current;
+    if (t === 'ground') { if (now === 'ground') { setTool(before.current); return; } before.current = now; }
+    setTool(t);
+  };
+  const keepFace = () => { if (facePin) push({ id: nextId(), kind: 'face', ...facePin }); setFacePin(null); };
+
   const onClick = (s: Snap | null, shift: boolean) => {
     const t = toolRef.current;
     if (t === 'select') { setSelected(null); return; }
+    if (t === 'face') { setFacePin(s && s.tri >= 0 ? scene.current!.measureFace(s.tri) : null); return; }
     if (!s) return;
+    if (t === 'ground') { if (s.tri >= 0) standOn(scene.current!.measureFace(s.tri).shape); return; }
     const p = pending.current;
     const done = () => { pending.current = []; setPendingN(0); };
     const keep = (x: Snap) => { pending.current = [...p, x]; setPendingN(pending.current.length); };
@@ -380,13 +486,12 @@ export function CadViewerPage({ query }: { query: string }) {
     }
   };
 
-  /** Area picks the face under the cursor, never a snapped corner or edge (whose triangle may
+  /** Face, Ground and Area pick the face under the cursor, never a snapped corner or edge (whose triangle may
    *  belong to the next face). Angle does too once its first pick was a face. */
   const pickFor = (e: PointerEvent) => {
     const t = toolRef.current;
-    const s = scene.current!.pick(e.clientX, e.clientY, e.altKey);
-    const faceMode = t === 'area' || (t === 'angle' && pending.current[0]?.kind === 'face');
-    if (!faceMode) return s;
+    const faceMode = t === 'face' || t === 'ground' || t === 'area' || (t === 'angle' && pending.current[0]?.kind === 'face');
+    if (!faceMode) return scene.current!.pick(e.clientX, e.clientY, e.altKey);
     const f = scene.current!.pick(e.clientX, e.clientY, true);
     return f ? { ...f, kind: 'face' as const } : null;
   };
@@ -410,13 +515,15 @@ export function CadViewerPage({ query }: { query: string }) {
       onClick(pickFor(e), e.shiftKey);
       onHover(pickFor(e));
     };
-    const leave = () => { scene.current?.setHover(null, pending.current.map((p) => p.point), null, ''); };
+    const leave = () => { setFaceHover(null); scene.current?.setHover(null, pending.current.map((p) => p.point), null, ''); };
     el.addEventListener('pointermove', move); el.addEventListener('pointerdown', pd); el.addEventListener('pointerup', pu); el.addEventListener('pointerleave', leave);
     return () => { cancelAnimationFrame(raf); el.removeEventListener('pointermove', move); el.removeEventListener('pointerdown', pd); el.removeEventListener('pointerup', pu); el.removeEventListener('pointerleave', leave); };
   }, [phase]);
 
   const cancelPending = () => { pending.current = []; setPendingN(0); scene.current?.setHover(null, [], null, ''); };
-  useEffect(() => { cancelPending(); scene.current?.highlightFace(null); lastHover.current = { tri: -1, region: null, tris: null }; }, [tool]);
+  useEffect(() => { cancelPending(); setFaceHover(null); setFacePin(null); scene.current?.highlightFace(null); lastHover.current = { tri: -1, region: null, tris: null }; }, [tool]);
+
+  const usable = (t: Tool) => (t !== 'face' && t !== 'ground') || !!loadedRef.current?.model.stats.triangles;
 
   // keys: tools, Esc, Delete, undo/redo
   useEffect(() => {
@@ -434,14 +541,14 @@ export function CadViewerPage({ query }: { query: string }) {
       }
       if (e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.closest('dialog')) return;
       const k = e.key.toLowerCase();
-      const hit = TOOLS.find(([, , key]) => key.toLowerCase() === k);
-      if (hit) { setTool(hit[0]); e.preventDefault(); return; }
-      if (e.key === 'Escape') { if (pending.current.length) cancelPending(); else setSelected(null); }
+      const hit = [...TOOLS, GROUND].find(([, , key]) => key.toLowerCase() === k);
+      if (hit) { if (usable(hit[0])) chooseTool(hit[0]); e.preventDefault(); return; }
+      if (e.key === 'Escape') { if (toolRef.current === 'ground') setTool(before.current); else if (facePin) setFacePin(null); else if (pending.current.length) cancelPending(); else setSelected(null); }
       if ((e.key === 'Delete' || e.key === 'Backspace') && selected) { hist.change((l) => l.filter((m) => m.id !== selected)); setSelected(null); e.preventDefault(); }
     };
     addEventListener('keydown', on);
     return () => removeEventListener('keydown', on);
-  }, [phase, selected]);
+  }, [phase, selected, facePin]);
 
   // ---------- units ----------
   const fileUnits = drawing ? (drawing.l.drawing.fileUnit && !drawing.l.drawing.unitConvention ? unitsFor(drawing.l.drawing.fileUnit.unit) : null)
@@ -473,11 +580,11 @@ export function CadViewerPage({ query }: { query: string }) {
   const assumeUnit = (unit: LengthUnit) => {
     if (!loaded || loaded.model.fileUnit || unit === loaded.model.sourceUnit) return;
     const f = MM_PER[unit] / MM_PER[loaded.model.sourceUnit];
-    const model = reassumeUnit(loaded.model, unit);
-    const mesh: MeshData = { ...loaded.mesh, positions: model.positions, circles: loaded.mesh.circles.map((c) => ({ ...c, center: scaleV(c.center, f), radius: c.radius * f })) };
-    hist.mapAll((m) => scaleMeas(m, f));
+    const filed = reassumeUnit({ ...loaded.model, positions: loaded.asFiled.positions }, unit);
+    const next = turned({ ...loaded, model: filed, asFiled: { positions: filed.positions, circles: loaded.asFiled.circles.map((c) => moveCircle(c, IDENTITY, f)) } }, loaded.turn);
+    hist.mapAll((m) => moveMeas(m, IDENTITY, f, next.mesh));
     cancelPending();
-    setLoaded({ ...loaded, model, mesh });
+    setLoaded(next);
     if (recentId.current) updateRecent(recentId.current, { href: recentHref(source === 'choice' ? units : null, unit) });
   };
   const confirmAssumed = () => {
@@ -502,7 +609,7 @@ export function CadViewerPage({ query }: { query: string }) {
   };
   const downloadStl = () => {
     if (!loaded) return;
-    const bytes = toBinarySTL({ positions: loaded.model.positions, indices: loaded.model.indices }, `${loaded.model.name} in mm, from 3D Toolset`);
+    const bytes = toBinarySTL({ positions: loaded.asFiled.positions, indices: loaded.model.indices }, `${loaded.model.name} in mm, from 3D Toolset`);
     const stem = loaded.model.name.replace(/\.[^.]+$/, '');
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'model/stl' }));
@@ -576,7 +683,7 @@ export function CadViewerPage({ query }: { query: string }) {
 
   const m = loaded.model;
   const st = m.stats;
-  const curTool = TOOLS.find((t) => t[0] === tool)!;
+  const curTool = tool === 'ground' ? GROUND : TOOLS.find((t) => t[0] === tool)!;
   const pendingHint = tool === 'distance' && pendingN === 1 ? 'Now click the second point.'
     : tool === 'diameter' && pendingN ? `Point ${pendingN + 1} of 3 on the curve.`
     : tool === 'angle' && pendingN ? (pending.current[0]?.kind === 'face' ? 'Now click the second flat face.' : `Point ${pendingN + 1} of 3.`) : null;
@@ -598,7 +705,7 @@ export function CadViewerPage({ query }: { query: string }) {
           <div class="hint">{fileLine}</div>
           <div class="row">
             <button type="button" class="btn small" onClick={openPicker}>Open another</button>
-            {st.triangles > 0 && <button type="button" class="btn small" onClick={downloadStl} title="Binary STL in millimetres">Download STL</button>}
+            {st.triangles > 0 && <button type="button" class="btn small" onClick={downloadStl} title="Binary STL in millimetres, the way up it is in the file">Download STL</button>}
           </div>
         </section>
 
@@ -610,7 +717,8 @@ export function CadViewerPage({ query }: { query: string }) {
             <div class="cv-size">
               {(['X', 'Y', 'Z'] as const).map((ax, i) => <div key={ax}><span class={`ax ${ax.toLowerCase()}`}>{ax}</span><b class="mono">{formatNumber(size[i], units)}</b></div>)}
             </div>
-            <div class="hint">{UNIT_NAMES[units.unit]} · bounding box, aligned to the file's axes</div>
+            <div class="hint">{UNIT_NAMES[units.unit]} · bounding box, {loaded.turn === IDENTITY ? 'aligned to the file\'s axes'
+              : <>as the part stands now. <button type="button" class="linkish" onClick={turnBack}>Turn back to the file's way up</button></>}</div>
             <dl class="stats">
               <dt>Volume</dt><dd>{st.volume === null ? <span class="muted" title="Some edges belong to only one triangle, so the inside isn't closed off.">not closed</span> : formatVolume(st.volume, units)}</dd>
               <dt>Surface area</dt><dd>{formatArea(st.area, units)}</dd>
@@ -656,7 +764,7 @@ export function CadViewerPage({ query }: { query: string }) {
                 </li>
               ))}
             </ul>
-          ) : <p class="note" style="margin: 0">No measurements yet. Pick Distance (M) and click two points on the part.</p>}
+          ) : <p class="note" style="margin: 0">No measurements yet. Click a face and Keep it, or pick Distance (M) and click two points.</p>}
           <div class="drawer-note">Measurements are kept while the file is open and copied with Copy. Changing units re-labels them; nothing is re-measured.</div>
         </section>
         {input}
@@ -665,6 +773,9 @@ export function CadViewerPage({ query }: { query: string }) {
       <main class="preview cv-stage" aria-label="3D view" {...dropHandlers}>
         <div class="stage3d" ref={stage} />
         <div class="cv-overlay" ref={overlay} />
+        {face && tool === 'face' && scene.current && (
+          <FaceOverlay scene={scene.current} pick={face} pinned={!!facePin} units={units} onKeep={keepFace} onGround={() => standOn(face.shape)} onClose={() => setFacePin(null)} />
+        )}
         <div class="toolbar cv-toolbar">
           <div class="mode floating" role="toolbar" aria-label="Camera">
             {(['iso', 'top', 'front', 'right'] as ViewName[]).map((v) => (
@@ -673,10 +784,15 @@ export function CadViewerPage({ query }: { query: string }) {
             <button type="button" aria-label="Fit to view" title="Fit (F)" onClick={() => scene.current?.vp.fit(view ?? 'iso')}>
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" /></svg>
             </button>
+            {st.triangles > 0 && (
+              <button type="button" aria-pressed={tool === 'ground'} class={tool === 'ground' ? 'tool on' : 'tool'} title={`${GROUND[3]} (G)`} onClick={() => chooseTool('ground')}>
+                <span>Ground</span><kbd>G</kbd>
+              </button>
+            )}
           </div>
           <div class="mode floating" role="toolbar" aria-label="Measure">
-            {TOOLS.map(([id, label, key, tip]) => (
-              <button key={id} type="button" aria-pressed={tool === id} class={tool === id ? 'tool on' : 'tool'} title={tip} onClick={() => setTool(id)}>
+            {TOOLS.filter(([id]) => usable(id)).map(([id, label, key, tip]) => (
+              <button key={id} type="button" aria-pressed={tool === id} class={tool === id ? 'tool on' : 'tool'} title={`${tip} (${key})`} onClick={() => chooseTool(id)}>
                 <span>{label}</span><kbd>{key}</kbd>
               </button>
             ))}
@@ -713,7 +829,7 @@ export function CadViewerPage({ query }: { query: string }) {
         <div class="cv-bottom">
           <div class="cv-hint floating" role="status">
             <div><b>{curTool[1]}</b> <span class="muted">{pendingHint ?? curTool[3]}</span></div>
-            {tool !== 'select' && st.triangles > 0 && (
+            {tool !== 'select' && tool !== 'face' && tool !== 'ground' && st.triangles > 0 && (
               <div class="chips muted">Snaps to <span class="chip">Corner</span><span class="chip">Edge</span><span class="chip">Circle centre</span><span class="chip">Face</span>
                 <span>· hold Alt to place freely · Esc cancels</span></div>
             )}

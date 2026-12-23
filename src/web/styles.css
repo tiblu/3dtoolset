@@ -390,11 +390,13 @@ dialog td:first-child { width: 40%; }
 .cv-formats b { flex: 0 0 88px; color: var(--text-soft); font-weight: 500; }
 .cv-formats span { color: var(--text-2); }
 .cv-stage { overflow: hidden; }
+.cv-toolbar { gap: 8px; }
 .cv-toolbar .mode button { border: none; }
 .cv-toolbar .mode button.on { background: #2A3038; color: var(--text); font-weight: 600; }
 .cv-toolbar .mode button.tool.on { background: var(--accent); color: var(--on-accent); }
 .cv-toolbar .mode kbd { padding: 0 4px; font-size: 11px; }
 .cv-toolbar .mode button.tool.on kbd { border-color: rgba(19, 32, 0, 0.3); color: var(--on-accent); }
+@media (max-width: 1435px) { .cv-stage:not(.cv-plan) .cv-toolbar .mode kbd { display: none; } } /* keeps the toolbar on one line; the keys are in the tooltips */
 .cv-overlay { grid-row: 1 / 4; grid-column: 1; position: relative; pointer-events: none; z-index: 3; overflow: hidden; }
 .cv-overlay > * { position: absolute; left: 0; top: 0; white-space: nowrap; }
 .box-label { padding: 3px 8px; border-radius: 6px; background: var(--panel-2); border: 1px solid var(--border-2); font: 13px var(--mono); color: var(--text); }
@@ -403,6 +405,14 @@ dialog td:first-child { width: 40%; }
 .meas-label { pointer-events: auto; padding: 4px 9px; border-radius: 7px; background: var(--bg); border: 1.5px solid var(--accent); color: var(--accent-tint); font: 500 13px var(--mono); cursor: pointer; }
 .meas-label.sel { background: var(--accent); color: var(--on-accent); }
 .snap-tip { padding: 4px 9px; border-radius: 7px; background: var(--panel-2); border: 1px solid var(--border-2); font-size: 13px; font-weight: 500; color: var(--text); }
+.cv-overlay.quiet .box-label { visibility: hidden; }
+.cv-face { grid-row: 1 / 4; grid-column: 1; position: relative; z-index: 4; pointer-events: none; overflow: hidden; }
+.cv-face .part-card { left: 0; top: 0; }
+.cv-face .part-card.pinned { pointer-events: auto; border-color: var(--accent); }
+.cv-face .part-card dl > div { min-height: 28px; gap: 12px; }
+.cv-face .part-card dd { white-space: nowrap; }
+.part-card .acts { display: flex; gap: 8px; border-top: 1px solid var(--border); padding-top: 10px; }
+.part-card .acts .btn { flex: 1 1 auto; }
 .cv-banner { position: absolute; z-index: 6; top: 72px; left: 50%; transform: translateX(-50%); width: min(560px, calc(100% - 32px)); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45); }
 .cv-guesses { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .cv-guesses button { display: flex; flex-direction: column; gap: 6px; text-align: left; min-height: 60px; padding: 8px 10px; border-radius: 10px; background: var(--panel); border: 2px solid var(--border); color: var(--text); }
@@ -418,7 +428,9 @@ dialog td:first-child { width: 40%; }
   .cv { flex-direction: column; }
   .cv-side { flex: none; max-width: none; border-right: none; border-top: 1px solid var(--border); order: 2; }
   .cv-stage { order: 1; min-height: 75vh; }
-  .cv-toolbar .mode kbd { display: none; }
+  .cv-toolbar .mode button { padding: 0 8px; }
+  .cv-face { z-index: 6; }
+  .cv-face .part-card dl > div { min-height: 24px; }
   .cv-hint .chips { display: none; }
   .cv-guesses { grid-template-columns: 1fr; }
 }

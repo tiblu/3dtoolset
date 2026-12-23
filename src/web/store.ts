@@ -7,6 +7,23 @@ export function setPref(key: string, v: unknown) {
   try { localStorage.setItem(`3dt.${key}`, JSON.stringify(v)); } catch { /* private mode */ }
 }
 
+const GROUND = 'cad.ground', MAX_GROUND = 200;
+type Grounds = [file: string, turn: number[]][];
+/** Name and size: a copy opened from Recent keeps both, but not its date. */
+const fileKey = (f: File) => `${f.size} ${f.name}`;
+const grounds = (): Grounds => { const l = pref<Grounds>(GROUND, []); return Array.isArray(l) ? l : []; };
+
+/** How the CAD Viewer had this file turned, as a 3×3 rotation, however it is opened again. */
+export function groundOf(f: File): number[] | null {
+  const t = grounds().find(([k]) => k === fileKey(f))?.[1];
+  return Array.isArray(t) && t.length === 9 && t.every(Number.isFinite) ? t : null;
+}
+/** Null: the way it is in the file. The files turned longest ago are forgotten first. */
+export function rememberGround(f: File, turn: readonly number[] | null) {
+  const rest = grounds().filter(([k]) => k !== fileKey(f));
+  setPref(GROUND, turn ? [[fileKey(f), [...turn]], ...rest].slice(0, MAX_GROUND) : rest);
+}
+
 export interface RecentItem {
   id: string;
   tool: string;
@@ -94,6 +111,7 @@ export async function recentFile(fileId: string): Promise<Blob | undefined> {
 }
 
 export async function clearHistory() {
+  try { localStorage.removeItem(`3dt.${GROUND}`); } catch { /* private mode */ }
   try {
     await tx(RECENT, 'readwrite', (s) => s.clear());
     await tx(FILES, 'readwrite', (s) => s.clear());
