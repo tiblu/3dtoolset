@@ -7,12 +7,12 @@ import { edgeTable, featureEdges, triNormal, type EdgeTable } from './mesh.ts';
 
 export type V3 = [number, number, number];
 
-const sub = (a: V3, b: V3): V3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-const dot = (a: V3, b: V3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const cross = (a: V3, b: V3): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-const len = (a: V3) => Math.hypot(a[0], a[1], a[2]);
-const norm = (a: V3): V3 => { const l = len(a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
-const vtx = (P: Float32Array, i: number): V3 => [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]];
+export const sub = (a: V3, b: V3): V3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+export const dot = (a: V3, b: V3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+export const cross = (a: V3, b: V3): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+export const len = (a: V3) => Math.hypot(a[0], a[1], a[2]);
+export const norm = (a: V3): V3 => { const l = len(a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
+export const vtx = (P: Float32Array, i: number): V3 => [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]];
 
 export interface Circle { center: V3; normal: V3; radius: number; /** a vertex on the ring, when found on a mesh */ v?: number }
 
@@ -27,6 +27,20 @@ export function circleFrom3(a: V3, b: V3, c: V3): Circle | null {
   const s1 = dot(ac, ac), s2 = dot(ab, ab);
   const off: V3 = [(t1[0] * s1 + t2[0] * s2) / (2 * n2), (t1[1] * s1 + t2[1] * s2) / (2 * n2), (t1[2] * s1 + t2[2] * s2) / (2 * n2)];
   return { center: [a[0] + off[0], a[1] + off[1], a[2] + off[2]], normal: norm(n), radius: len(off) };
+}
+
+/** The circle a closed loop of 8 or more vertices lies on, if they all do. */
+export function loopCircle(P: Float32Array, loop: number[]): Circle | null {
+  const n = loop.length;
+  if (n < 8) return null;
+  const c = circleFrom3(vtx(P, loop[0]), vtx(P, loop[Math.floor(n / 3)]), vtx(P, loop[Math.floor((2 * n) / 3)]));
+  if (!c) return null;
+  const tol = Math.max(c.radius * 0.005, 1e-4);
+  for (const i of loop) {
+    const d = sub(vtx(P, i), c.center);
+    if (Math.abs(len(d) - c.radius) > tol || Math.abs(dot(d, c.normal)) > tol) return null;
+  }
+  return { ...c, v: loop[0] };
 }
 
 /**
@@ -59,17 +73,9 @@ export function findCircles(P: Float32Array, edges: Uint32Array): Circle[] {
       used[e] = 1;
       v = edges[e * 2] === v ? edges[e * 2 + 1] : edges[e * 2];
     }
-    if (!ok || loop.length < 8) continue;
-    const n = loop.length;
-    const c = circleFrom3(vtx(P, loop[0]), vtx(P, loop[Math.floor(n / 3)]), vtx(P, loop[Math.floor((2 * n) / 3)]));
-    if (!c) continue;
-    const tol = Math.max(c.radius * 0.005, 1e-4);
-    let fits = true;
-    for (const i of loop) {
-      const d = sub(vtx(P, i), c.center);
-      if (Math.abs(len(d) - c.radius) > tol || Math.abs(dot(d, c.normal)) > tol) { fits = false; break; }
-    }
-    if (fits) out.push({ ...c, v: loop[0] });
+    if (!ok) continue;
+    const c = loopCircle(P, loop);
+    if (c) out.push(c);
   }
   return out;
 }
