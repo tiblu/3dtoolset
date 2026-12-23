@@ -20,6 +20,7 @@ import {
 import { alertToast } from '../app.tsx';
 import { FullViewButton } from '../fullview.tsx';
 import { IconDownload } from '../icons.tsx';
+import { ToolRecent } from '../recent.tsx';
 import { replaceQuery, takeHandOver } from '../router.ts';
 import { addRecent, groundOf, pref, rememberGround, setPref, updateRecent } from '../store.ts';
 import { lastUnits, setLastUnits } from '../units.ts';
@@ -31,6 +32,16 @@ import { sameUnits, UnitsPanel } from './UnitsPanel.tsx';
 import { DrawingView } from './DrawingView.tsx';
 
 const SLUG = 'cad-viewer';
+/** What a link (Recent) asks for the next file. */
+interface LinkOptions { units?: Units; assume?: LengthUnit; page?: number; scale?: number }
+function linkOptions(query: string): LinkOptions {
+  const q = new URLSearchParams(query), o: LinkOptions = {};
+  if (q.get('units')) o.units = normalizeUnits({ unit: q.get('units') as LengthUnit, precision: (q.get('prec') ?? undefined) as Precision | undefined });
+  if (q.get('assume') && (q.get('assume')! in MM_PER)) o.assume = q.get('assume') as LengthUnit;
+  if (Number(q.get('page')) >= 1) o.page = Math.floor(Number(q.get('page')));
+  if (Number(q.get('scale')) > 0) o.scale = Number(q.get('scale'));
+  return o;
+}
 type Tool = 'face' | 'select' | 'distance' | 'diameter' | 'angle' | 'area' | 'ground';
 const TOOLS: [Tool, string, string, string][] = [
   ['face', 'Face', 'I', 'Point at a face to see its size: length and width, hole or boss diameter, edge radius. Click to hold it.'],
@@ -179,7 +190,7 @@ export function CadViewerPage({ query }: { query: string }) {
   const fileInput = useRef<HTMLInputElement>(null);
   const pending = useRef<Snap[]>([]);
   const recentId = useRef<string | null>(null);
-  const opts = useRef<{ units?: Units; assume?: LengthUnit; page?: number; scale?: number }>({});
+  const opts = useRef<LinkOptions>({});
   /** PDF: the drawing scale set for each page of the open file */
   const pdfScales = useRef(new Map<number, number>());
   const lastHover = useRef<{ tri: number; region: Set<number> | null; tris: number[] | null }>({ tri: -1, region: null, tris: null });
@@ -222,6 +233,7 @@ export function CadViewerPage({ query }: { query: string }) {
         w.terminate(); worker.current = null;
         setError({ name, message: m.known ? m.error : `Something went wrong reading it: ${m.error}` });
         setPhase('error');
+        opts.current = {}; // they were for this file, not the next one
       } else if (m.type === 'done') {
         w.terminate(); worker.current = null;
         let model = m.model as LoadedModel;
@@ -264,7 +276,7 @@ export function CadViewerPage({ query }: { query: string }) {
     w.postMessage({ ...src, assume, assume2d: remembered ?? undefined, page: src.page ?? opts.current.page });
   };
 
-  const cancelLoad = () => { worker.current?.terminate(); worker.current = null; setPhase(loaded || drawing ? 'loaded' : 'empty'); };
+  const cancelLoad = () => { worker.current?.terminate(); worker.current = null; opts.current = {}; setPhase(loaded || drawing ? 'loaded' : 'empty'); };
 
   const recentHref = (u: Units | null, assume: LengthUnit | null, pdf?: { page: number; scale: number | null }) => {
     const q = new URLSearchParams();
@@ -278,12 +290,8 @@ export function CadViewerPage({ query }: { query: string }) {
 
   // link options (from Recent) and the sample
   useEffect(() => {
-    const q = new URLSearchParams(query);
-    if (q.get('units')) opts.current.units = normalizeUnits({ unit: q.get('units') as LengthUnit, precision: (q.get('prec') ?? undefined) as Precision | undefined });
-    if (q.get('assume') && (q.get('assume')! in MM_PER)) opts.current.assume = q.get('assume') as LengthUnit;
-    if (Number(q.get('page')) >= 1) opts.current.page = Math.floor(Number(q.get('page')));
-    if (Number(q.get('scale')) > 0) opts.current.scale = Number(q.get('scale'));
-    if (q.get('sample') === '1') { replaceQuery(SLUG, ''); load({ sample: true }); }
+    Object.assign(opts.current, linkOptions(query));
+    if (new URLSearchParams(query).get('sample') === '1') { replaceQuery(SLUG, ''); load({ sample: true }); }
   }, [query]);
 
   // files handed over by the global drop target, Home or Recent
@@ -676,6 +684,7 @@ export function CadViewerPage({ query }: { query: string }) {
               <p class="hint" style="margin: 0">STEP and IGES load a 7.6 MB CAD kernel the first time, DWG a 7.9 MB reader, PDF a 1.6 MB reader. PDFs are measured on paper until you set the drawing scale. STL, OBJ and PLY don't store units: you confirm them once. DWF and DWFx aren't supported.</p>
             </div>
           )}
+          {phase !== 'loading' && <ToolRecent tool={SLUG} open={(f, q) => { opts.current = linkOptions(q); load({ file: f }); }} />}
         </div>
         {input}
       </div>
