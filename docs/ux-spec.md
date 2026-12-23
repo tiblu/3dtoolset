@@ -36,7 +36,10 @@ Hash routes (static hosting friendly):
 - **Global drop:** dropping a file anywhere routes it to the tool that accepts the extension.
 - **Recent** (Home) is stored in IndexedDB on this device. G-code entries keep a copy of
   the file (with a size cap, e.g. 50 MB); generator entries keep only settings. "Clear
-  history" empties it.
+  history" empties it. The viewers list their own files from it under the drop zone, also
+  after a file failed to open; a click opens the kept copy with the units, page and scale
+  chosen for it. A file that was too big to keep is listed but can't be clicked. With nothing
+  to list, the section is not there.
 
 ## 3. Shell
 

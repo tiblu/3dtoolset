@@ -82,7 +82,11 @@ kbd { font-family: var(--mono); font-size: 11px; padding: 2px 6px; border-radius
 @media (prefers-reduced-motion: reduce) { .card { transition: none; } .card:hover { transform: none; } }
 .recent { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .recent li { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--panel); }
-.recent a { color: var(--text); text-decoration: none; font-weight: 500; }
+.recent a, .recent button, .recent .name { min-width: 0; overflow-wrap: anywhere; font-weight: 500; }
+.recent a, .recent button { color: var(--text); text-decoration: none; }
+.recent button { padding: 0; border: none; background: none; font: inherit; font-weight: 500; text-align: left; cursor: pointer; }
+.tool-recent button { flex: 1 1 auto; align-self: stretch; margin: -10px 0; padding: 10px 0; } /* the row's full height is the target */
+.tool-recent li:hover:has(button) { border-color: var(--border-2); }
 .recent .when { margin-left: auto; color: var(--text-3); font-size: 12px; white-space: nowrap; }
 .empty-note { color: var(--text-2); padding: 14px; border: 1px dashed var(--border); border-radius: 10px; }
 .home-cli { padding: 14px 16px; border-radius: 12px; background: var(--panel); border: 1px solid var(--border); color: var(--text-2); line-height: 1.6; }
@@ -247,7 +251,10 @@ legend { padding: 0; margin-bottom: 8px; }
 .dwg svg:has(g[id]:hover, g[id]:focus) > :not(g[id]:hover):not(g[id]:focus):not(defs) { opacity: 0.4; transition: opacity .12s; }
 
 /* ---------- G-code viewer ---------- */
-.drop { grid-row: 1 / 4; grid-column: 1; display: grid; place-items: center; padding: 32px; }
+.drop { grid-row: 1 / 4; grid-column: 1; display: grid; place-items: center; align-content: safe center; gap: 20px; padding: 32px; }
+@media (min-width: 721px) { .preview:has(> .drop > .dropzone) { align-self: flex-start; min-height: 100%; } } /* grows with a long Recent list; a phone's page does already */
+.tool-recent { width: min(640px, 100%); display: flex; flex-direction: column; gap: 10px; }
+.tool-recent .section-label { margin: 0; padding: 0; }
 .dropzone { width: min(640px, 100%); padding: 40px 32px; border: 2px dashed var(--border-2); border-radius: 18px; background: rgba(21, 24, 29, 0.7); display: flex; flex-direction: column; align-items: center; gap: 14px; text-align: center; }
 .dropzone h1 { margin: 0; font-size: 22px; }
 .dropzone.over, .drag-over .dropzone { border-color: var(--accent); background: rgba(150, 219, 2, 0.06); }

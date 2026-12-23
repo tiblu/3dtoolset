@@ -6,6 +6,7 @@ import { formatDuration, summarize } from '../../core/gcode/summary.ts';
 import { Viewport } from '../viewport.ts';
 import { ToolpathObject, GRADIENT, type ColorMode } from './scene.ts';
 import { replaceQuery, takeHandOver } from '../router.ts';
+import { ToolRecent } from '../recent.tsx';
 import { addRecent } from '../store.ts';
 import { alertToast } from '../app.tsx';
 import { FullViewButton } from '../fullview.tsx';
@@ -125,6 +126,7 @@ export function GcodePage({ query }: { query: string }) {
             <p class="hint" style="margin: 0">Or paste G-code text with <kbd>Ctrl V</kbd>. From the command line: <span class="mono">npx 3dtoolset gcode-info print.gcode</span></p>
           </div>
         )}
+        {phase.k !== 'loading' && <ToolRecent tool="gcode-viewer" open={(f) => { handle.current = null; load({ file: f }); }} />}
       </div>
     </main>
   );

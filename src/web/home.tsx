@@ -1,30 +1,18 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useRef, useState } from 'preact/hooks';
 import { TOOLS, type ToolInfo } from '../core/tools.ts';
 import { IconCap, IconDownload, IconPlus, IconSearch, TOOL_ICONS } from './icons.tsx';
+import { RecentRow, useRecent } from './recent.tsx';
 import { handOver, navigate } from './router.ts';
-import { listRecent, onRecentChange, pref, recentFile, setPref, type RecentItem } from './store.ts';
+import { pref, recentFile, setPref, type RecentItem } from './store.ts';
 import PREVIEWS from './previews.json';
 
 /** suggested = the order of TOOLS: tools that make parts first, viewers last */
 type Sort = 'suggested' | 'az' | 'za' | 'recent';
 
-function ago(t: number) {
-  const s = (Date.now() - t) / 1000;
-  if (s < 60) return 'just now';
-  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
-  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
-  return new Date(t).toLocaleDateString();
-}
-
 export function Home() {
   const [q, setQ] = useState('');
   const [sort, setSort] = useState<Sort>(pref('homeSort', 'suggested'));
-  const [recent, setRecent] = useState<RecentItem[]>([]);
-  useEffect(() => {
-    const load = () => listRecent().then(setRecent);
-    load();
-    return onRecentChange(load);
-  }, []);
+  const recent = useRecent();
   const ql = q.trim().toLowerCase();
   let tools = TOOLS.filter((t) => !ql || t.name.toLowerCase().includes(ql) || t.description.toLowerCase().includes(ql));
   if (sort === 'az') tools = [...tools].sort((a, b) => a.name.localeCompare(b.name));
@@ -71,17 +59,9 @@ export function Home() {
         <h2 class="section-label" style="padding: 0; margin: 0">Recent on this device</h2>
         {recent.length ? (
           <ul class="recent">
-            {recent.map((r) => {
-              const Ico = TOOL_ICONS[r.tool] ?? IconCap;
-              return (
-                <li key={r.id}>
-                  <span class="tool-icon" style="width: 30px; height: 30px"><Ico size={16} /></span>
-                  <a href={r.href} onClick={(e) => openRecent(r, e)}>{r.title}</a>
-                  <span class="muted small">{TOOLS.find((t) => t.slug === r.tool)?.name}{r.fileId ? '' : r.bytes ? ' · file not kept (over 50 MB)' : ''}</span>
-                  <span class="when">{ago(r.when)}</span>
-                </li>
-              );
-            })}
+            {recent.map((r) => (
+              <RecentRow key={r.id} item={r} showTool><a href={r.href} onClick={(e) => openRecent(r, e)}>{r.title}</a></RecentRow>
+            ))}
           </ul>
         ) : <div class="empty-note">Nothing yet. Files you open and caps you download show up here; they stay in this browser.</div>}
       </section>
