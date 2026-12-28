@@ -10,6 +10,7 @@ import { Viewport } from '../viewport.ts';
 import { closestOnSegment, cylinderOf, flatRegion, type Circle, type FaceRegion, type V3 } from '../../core/cad/measure.ts';
 import { faceCentre, faceCorners, faceDims, measureFace, type FaceDim, type FaceShape } from '../../core/cad/face.ts';
 import { triNormal } from '../../core/cad/mesh.ts';
+import { pickPoint } from '../../core/cad/pick.ts';
 
 export type SnapKind = 'vertex' | 'centre' | 'midpoint' | 'edge' | 'face' | 'point' | 'free';
 export interface Snap { kind: SnapKind; point: V3; tri: number; normal: V3 | null; circle?: Circle }
@@ -34,6 +35,8 @@ export interface Drawing {
 }
 
 const ACCENT = 0x96db02, MODEL = 0xff8a1f;
+/** side of a point cloud's points, in px */
+const POINT_SIZE = 2;
 
 export class CadScene {
   readonly vp: Viewport;
@@ -98,7 +101,7 @@ export class CadScene {
     } else {
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.BufferAttribute(P, 3));
-      this.model.add(new THREE.Points(g, new THREE.PointsMaterial({ color: MODEL, size: 2, sizeAttenuation: false })));
+      this.model.add(new THREE.Points(g, new THREE.PointsMaterial({ color: MODEL, size: POINT_SIZE, sizeAttenuation: false })));
     }
     const box = this.vp.bounds();
     const size = box.getSize(new THREE.Vector3());
@@ -235,11 +238,11 @@ export class CadScene {
     const R = 12;
 
     if (!d.indices.length) {
-      // point cloud: nearest point under the cursor
-      ray.params.Points = { threshold: this.vp.bounds().getSize(new THREE.Vector3()).length() / 400 };
-      const hit = ray.intersectObject(this.model, true)[0];
-      if (!hit || hit.index === undefined) return null;
-      const i = hit.index;
+      // point cloud: chosen on screen. A raycast returns the hit nearest the camera, not the cursor.
+      const cam = this.vp.camera;
+      const m = new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+      const i = pickPoint(d.positions, m.elements, r.width, r.height, mx, my, R, POINT_SIZE / 2);
+      if (i < 0) return null;
       return { kind: 'point', point: [d.positions[i * 3], d.positions[i * 3 + 1], d.positions[i * 3 + 2]], tri: -1, normal: null };
     }
     const vis = this.visMask;
