@@ -6,7 +6,7 @@
 import { useLayoutEffect, useMemo, useRef } from 'preact/hooks';
 import { faceSizes, faceTitle, type FaceShape, type FaceSize } from '../../core/cad/face.ts';
 import { formatArea, formatLength, type Units } from '../../core/units.ts';
-import { IconClose } from '../icons.tsx';
+import { IconClose, IconEye } from '../icons.tsx';
 import type { CadScene } from './scene.ts';
 
 export interface FacePick { shape: FaceShape; tris: number[] }
@@ -17,8 +17,10 @@ export function sizeText(s: FaceSize, u: Units): string {
   return `${s.count && s.count > 1 ? `${s.count} × ` : ''}${sign}${formatLength(s.mm, u)}`;
 }
 
-export function FaceOverlay({ scene, pick, pinned, units, onKeep, onGround, onClose }: {
+export function FaceOverlay({ scene, pick, pinned, units, part, onHide, onKeep, onGround, onClose }: {
   scene: CadScene; pick: FacePick; pinned: boolean; units: Units;
+  /** name of the part the face is on, when the file has more than one */
+  part: string | null; onHide: () => void;
   onKeep: () => void; onGround: () => void; onClose: () => void;
 }) {
   const { shape } = pick;
@@ -95,7 +97,10 @@ export function FaceOverlay({ scene, pick, pinned, units, onKeep, onGround, onCl
       {drawn.map((d, i) => <span key={i} ref={(el) => { labels.current[i] = el; }} class="part-dim-label" aria-hidden="true">{sizeText(d.size, units)}</span>)}
       <div ref={card} class={`part-card${pinned ? ' pinned' : ''}`} role={pinned ? 'dialog' : 'status'} aria-label={pinned ? `${title} sizes` : undefined}>
         <div class="head"><b>{title}</b>{pinned
-          ? <button type="button" class="icon-btn" aria-label="Close" onClick={onClose}><IconClose size={14} /></button>
+          ? <div class="btns">
+              {part !== null && <button type="button" class="icon-btn" aria-label={`Hide ${part}`} title={`Hide ${part}. The Parts list shows it again.`} onClick={onHide}><IconEye /></button>}
+              <button type="button" class="icon-btn" aria-label="Close" onClick={onClose}><IconClose size={14} /></button>
+            </div>
           : <span>{note}</span>}</div>
         <dl>
           {sizes.map((s, i) => (

@@ -10,6 +10,7 @@ import { reassumeDrawing, reassumeUnit, setPdfScale } from '../../core/cad/info.
 import { circleFrom3, cornerAngle, distance, faceAngle, faceGap, unpackCircles, type Circle, type V3 } from '../../core/cad/measure.ts';
 import { curvedShape, faceCentre, faceSizes, faceTitle, moveCircle, moveFace, type FaceShape } from '../../core/cad/face.ts';
 import { compose, faceDown, IDENTITY, isIdentity, rotate, rotatePositions, type M3 } from '../../core/cad/orient.ts';
+import { partOfTri, partsByName } from '../../core/cad/parts.ts';
 import { extOf } from '../../core/cad/readers.ts';
 import { toBinarySTL } from '../../core/mesh/stl.ts';
 import { downloadName, toolBySlug } from '../../core/tools.ts';
@@ -154,6 +155,13 @@ function boundsOf(P: Float32Array): LoadedModel['stats']['bbox'] {
   return { min, max };
 }
 
+/** Scrolls `box`, and nothing around it, just enough to show `row`. */
+function reveal(box: Element, row: Element) {
+  const b = box.getBoundingClientRect(), r = row.getBoundingClientRect();
+  if (r.top < b.top) box.scrollTop -= b.top - r.top + 8;
+  else if (r.bottom > b.bottom) box.scrollTop += r.bottom - b.bottom + 8;
+}
+
 /** A file without units: guess from its size. Read as mm, under 12 units across is small enough that inches are likelier. */
 function suggestUnit(rawMax: number): LengthUnit { return rawMax > 0 && rawMax < 12 ? 'in' : 'mm'; }
 
@@ -188,6 +196,7 @@ export function CadViewerPage({ query }: { query: string }) {
   const scene = useRef<CadScene | null>(null);
   const worker = useRef<Worker | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  const partList = useRef<HTMLUListElement>(null);
   const pending = useRef<Snap[]>([]);
   const recentId = useRef<string | null>(null);
   const opts = useRef<LinkOptions>({});
@@ -346,6 +355,19 @@ export function CadViewerPage({ query }: { query: string }) {
   useEffect(() => { scene.current?.tintFace(face?.tris ?? null, tool === 'ground'); }, [face, tool, phase]);
   // a hidden part takes its face along; a turned or rescaled model has new ones
   useEffect(() => { hovered.current = null; setFaceHover(null); setFacePin(null); }, [hidden, loaded?.mesh.positions]);
+
+  // the part the held face is on: marked in the parts list, and scrolled to
+  const partOrder = useMemo(() => partsByName(loaded?.model.parts ?? []), [loaded?.model.parts]);
+  const facePart = facePin && loaded && loaded.model.parts.length > 1 ? partOfTri(loaded.model.parts, facePin.tris[0]) : -1;
+  useEffect(() => {
+    const list = partList.current, row = list?.children[partOrder.indexOf(facePart)];
+    if (!list || !row) return;
+    // the list, then the side panel; never the page, which on a phone would scroll the model away
+    reveal(list, row);
+    const side = list.closest('.cv-side');
+    if (side) reveal(side, row);
+  }, [facePart, facePin, partOrder]);
+  const hidePart = (i: number) => setHidden((h) => new Set(h).add(i));
 
   // ---------- picking ----------
   const toolRef = useRef(tool); toolRef.current = tool;
@@ -742,9 +764,9 @@ export function CadViewerPage({ query }: { query: string }) {
           <section>
             <div class="cv-head"><h2>Parts · {m.parts.length}</h2>
               {hidden.size > 0 && <button type="button" class="btn small ghost" onClick={() => setHidden(new Set())}>Show all</button>}</div>
-            <ul class="cv-parts">
-              {m.parts.map((pt, i) => (
-                <li key={i}>
+            <ul class="cv-parts" ref={partList}>
+              {partOrder.map((i) => [i, m.parts[i]] as const).map(([i, pt]) => (
+                <li key={i} class={i === facePart ? 'sel' : ''} aria-current={i === facePart ? 'true' : undefined}>
                   <label>
                     <input type="checkbox" checked={!hidden.has(i)} onChange={() => setHidden((h) => { const n = new Set(h); if (n.has(i)) n.delete(i); else n.add(i); return n; })} />
                     <span class="name">{pt.name}</span>
@@ -784,7 +806,8 @@ export function CadViewerPage({ query }: { query: string }) {
         <div class="stage3d" ref={stage} />
         <div class="cv-overlay" ref={overlay} />
         {face && tool === 'face' && scene.current && (
-          <FaceOverlay scene={scene.current} pick={face} pinned={!!facePin} units={units} onKeep={keepFace} onGround={() => standOn(face.shape)} onClose={() => setFacePin(null)} />
+          <FaceOverlay scene={scene.current} pick={face} pinned={!!facePin} units={units}
+            part={facePart >= 0 ? m.parts[facePart].name : null} onHide={() => hidePart(facePart)} onKeep={keepFace} onGround={() => standOn(face.shape)} onClose={() => setFacePin(null)} />
         )}
         <div class="toolbar cv-toolbar">
           <div class="mode floating" role="toolbar" aria-label="Camera">

@@ -3,6 +3,7 @@
  * and the web page shows the same numbers. Geometry is scaled to millimetres first; display
  * units only change how the numbers are written.
  */
+import type { PartRange } from './parts.ts';
 import { formatArea, formatLength, formatSize, formatVolume, MM_PER, toUnit, type LengthUnit, type Units } from '../units.ts';
 import { edgeTable, joinParts, meshStats, scaleInPlace, type MeshStats } from './mesh.ts';
 import { extOf, formatOf, readMeshFile, ReadError, type PartNode, type ReadResult } from './readers.ts';
@@ -28,7 +29,7 @@ export interface LoadedModel {
   faces: Int32Array | null;
   /** CAD files: the assembly tree */
   tree: PartNode | null;
-  parts: { name: string; firstTri: number; triCount: number }[];
+  parts: PartRange[];
   stats: MeshStats;
   turnedZUp: boolean;
 }
