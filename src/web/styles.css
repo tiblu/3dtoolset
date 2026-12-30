@@ -387,6 +387,28 @@ dialog td:first-child { width: 40%; }
 .cv-side { flex: 0 0 330px; max-width: 330px; border-right: 1px solid var(--border); background: var(--panel); display: flex; flex-direction: column; overflow-y: auto; }
 .cv-side > section { padding: 16px 20px; border-bottom: 1px solid var(--border); display: flex; flex-direction: column; gap: 10px; }
 .cv-side h2 { margin: 0; font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-2); }
+.cv-side > section.cv-fold { padding: 0; gap: 0; }
+.cv-fold h2 button { width: 100%; min-height: 44px; padding: 0 20px; display: flex; align-items: center; gap: 8px; border: none; background: transparent; color: var(--text); text-align: left; font: 14px var(--sans); letter-spacing: 0; text-transform: none; }
+.cv-fold h2 button:hover { background: var(--panel-2); }
+.cv-fold h2 button:focus-visible { outline-offset: -2px; }
+.cv-fold h2 svg { flex: none; color: var(--text-2); }
+.cv-fold .t { flex: none; margin-right: auto; font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-2); }
+.cv-fold .v { font-size: 13px; font-weight: 500; white-space: nowrap; }
+.cv-fold .cv-src { flex: none; white-space: nowrap; }
+.cv-fold .body { padding: 2px 20px 16px; display: flex; flex-direction: column; gap: 10px; }
+.cv-fold .notice { padding: 0 20px 12px; color: var(--amber); }
+.cv-copy { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.cv-copy .btn { flex: none; }
+/* the closed Size line; Fold.tsx picks the first data-fit that has room */
+.cv-line { flex: 1 1 0; min-width: 0; position: relative; display: flex; align-items: center; gap: 8px; }
+.cv-line .vals { flex: 1 1 0; min-width: 0; display: flex; gap: 4px 8px; font-size: 13px; font-weight: 500; }
+.cv-line .vals > span { flex: none; white-space: nowrap; }
+.cv-line .ax { font-size: inherit; }
+.cv-line .vals > span:first-child { margin-left: auto; } /* not justify-content: end, whose overflow can't be measured */
+.cv-line:not([data-fit='title']) .t { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } /* still read aloud */
+.cv-line:not([data-fit='title']) .vals > span:first-child { margin-left: 0; }
+.cv-line[data-fit='small'] .vals { font-size: 12px; }
+.cv-line[data-fit='wrap'] .vals { flex-wrap: wrap; padding: 10px 0; }
 .cv-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; }
 .cv-name { flex: 1 1 auto; min-width: 0; font-size: 13px; word-break: break-all; }
 .cv-badge { flex: none; padding: 2px 8px; border-radius: 999px; background: #1B2809; color: var(--accent-tint); font-size: 12px; font-weight: 500; }

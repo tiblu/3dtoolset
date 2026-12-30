@@ -2,6 +2,7 @@
 import {
   IMPERIAL_PRECISIONS, IMPERIAL_UNITS, METRIC_PRECISIONS, METRIC_UNITS, normalizeUnits, UNIT_LABELS, UNIT_NAMES, unitsFor, type Units,
 } from '../../core/units.ts';
+import { Fold, useFold } from './Fold.tsx';
 
 export type UnitsSource = 'file' | 'choice' | 'last';
 export const sameUnits = (a: Units, b: Units) => a.unit === b.unit && a.precision === b.precision;
@@ -23,11 +24,13 @@ export function UnitsPanel({ units, source, fileUnits, format, standardNote, fil
   const pickSystem = (sys: 'metric' | 'imperial') => {
     if (sys !== units.system) onChoose(sys === 'metric' ? (fileUnits?.system === 'metric' ? fileUnits : unitsFor('mm')) : (fileUnits?.system === 'imperial' ? fileUnits : unitsFor('in')));
   };
+  const { open, toggle } = useFold('units');
   return (
-    <section>
-      <div class="cv-head"><h2 id="units-label">Units</h2>
-        <span class={`cv-src ${source}`}>{source === 'file' ? 'from the file' : source === 'choice' ? 'your choice' : 'your last choice'}</span></div>
-      <div class="seg" role="radiogroup" aria-labelledby="units-label" style="grid-template-columns: 1fr 1fr">
+    <Fold title="Units" open={open} onToggle={toggle} aside={<>
+      {!open && <span class="v mono">{UNIT_LABELS[units.unit]} · {units.precision}</span>}
+      <span class={`cv-src ${source}`}>{source === 'file' ? 'from file' : source === 'choice' ? 'your choice' : 'last choice'}</span>
+    </>}>
+      <div class="seg" role="radiogroup" aria-label="Units" style="grid-template-columns: 1fr 1fr">
         {(['metric', 'imperial'] as const).map((s) => <button key={s} type="button" role="radio" aria-checked={units.system === s} onClick={() => pickSystem(s)}>{s === 'metric' ? 'Metric' : 'Imperial'}</button>)}
       </div>
       <div class="cv-chips"><span>Length</span><div class="chips">
@@ -47,6 +50,6 @@ export function UnitsPanel({ units, source, fileUnits, format, standardNote, fil
       ) : (
         <div class="cv-note">{standardNote ? `${standardNote} Shown in your last choice.` : 'Shown in your last choice. A change here is kept with this file in Recent and becomes your default in every tool.'}</div>
       )}
-    </section>
+    </Fold>
   );
 }

@@ -9,6 +9,7 @@ import { segmentCircle, shapeArea, shapeLength, type P2 } from '../../core/cad/d
 import { extents } from '../../core/cad/drawing.ts';
 import type { LoadedDrawing } from '../../core/cad/info.ts';
 import { formatArea, formatLength, formatNumber, parseLength, UNIT_NAMES, type LengthUnit, type Units } from '../../core/units.ts';
+import { Fold, SizeLine, useFold } from './Fold.tsx';
 import { undoKey, useMeasureHistory } from './history.ts';
 import { alertToast } from '../app.tsx';
 import { FullViewButton } from '../fullview.tsx';
@@ -103,6 +104,7 @@ export function DrawingView({ loaded, file, units, unitsPanel, openPicker, input
   const d = loaded.drawing;
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<PlanView | null>(null);
+  const sizeFold = useFold('size');
   const [visible, setVisible] = useState<boolean[]>(() => d.layers.map((l) => l.on && l.plot));
   const [paper, setPaper] = useState(false);
   const [tool, setTool] = useState<Tool>('distance');
@@ -422,11 +424,12 @@ export function DrawingView({ loaded, file, units, unitsPanel, openPicker, input
 
         {unitsPanel}
 
-        <section>
-          <div class="cv-head"><h2>Extents</h2><button type="button" class="btn small" onClick={copyText}>Copy</button></div>
+        <Fold title="Extents" open={sizeFold.open} onToggle={sizeFold.toggle}
+          line={size && <SizeLine title="Extents" size={size} units={units} />} aside={!size && !sizeFold.open && <span class="v muted">nothing visible</span>}>
           <div class="cv-extents mono">{size ? <>{formatNumber(size[0], units)} × {formatNumber(size[1], units)} <span class="muted">{units.unit === 'ft' ? '' : units.unit}</span></> : <span class="muted">nothing visible</span>}</div>
-          <div class="hint">{UNIT_NAMES[units.unit]} · visible layers only{hiddenByDefault.length ? ` · ${hiddenByDefault.join(', ')} left out (not plotted)` : ''}</div>
-        </section>
+          <div class="cv-copy"><div class="hint">{UNIT_NAMES[units.unit]} · visible layers only{hiddenByDefault.length ? ` · ${hiddenByDefault.join(', ')} left out (not plotted)` : ''}</div>
+            <button type="button" class="btn small" onClick={copyText}>Copy</button></div>
+        </Fold>
 
         <section>
           <div class="cv-head"><h2>Layers · {usedLayers.length}</h2>

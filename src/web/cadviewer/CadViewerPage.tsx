@@ -29,6 +29,7 @@ import type { ViewName } from '../viewport.ts';
 import { CadScene, type Drawing, type MeshData, type Snap } from './scene.ts';
 import { FaceOverlay, sizeText, type FacePick } from './FaceOverlay.tsx';
 import { undoKey, useMeasureHistory } from './history.ts';
+import { Fold, SizeLine, useFold } from './Fold.tsx';
 import { sameUnits, UnitsPanel } from './UnitsPanel.tsx';
 import { DrawingView } from './DrawingView.tsx';
 
@@ -185,6 +186,7 @@ export function CadViewerPage({ query }: { query: string }) {
   const meas = hist.list;
   const [selected, setSelected] = useState<string | null>(null);
   const [sizeBox, setSizeBox] = useState(true);
+  const sizeFold = useFold('size');
   const [edges, setEdges] = useState(true);
   const [view, setView] = useState<ViewName | null>('iso');
   const [pendingN, setPendingN] = useState(0);
@@ -744,20 +746,20 @@ export function CadViewerPage({ query }: { query: string }) {
         <UnitsPanel units={units} source={source} fileUnits={fileUnits} format={m.format} standardNote={m.fileUnit && !fileUnits ? `${m.format} is in metres by its standard.` : null} onChoose={chooseUnits} />
 
         {size && (
-          <section>
-            <div class="cv-head"><h2>Size</h2><button type="button" class="btn small" onClick={copyText}>Copy</button></div>
+          <Fold title="Size" open={sizeFold.open} onToggle={sizeFold.toggle} line={<SizeLine title="Size" size={size} units={units} />}
+            notice={st.flipped && <div class="hint notice">The faces point inwards (inside out). Sizes are right; some slicers will complain.</div>}>
             <div class="cv-size">
               {(['X', 'Y', 'Z'] as const).map((ax, i) => <div key={ax}><span class={`ax ${ax.toLowerCase()}`}>{ax}</span><b class="mono">{formatNumber(size[i], units)}</b></div>)}
             </div>
-            <div class="hint">{UNIT_NAMES[units.unit]} · bounding box, {loaded.turn === IDENTITY ? 'aligned to the file\'s axes'
+            <div class="cv-copy"><div class="hint">{UNIT_NAMES[units.unit]} · bounding box, {loaded.turn === IDENTITY ? 'aligned to the file\'s axes'
               : <>as the part stands now. <button type="button" class="linkish" onClick={turnBack}>Turn back to the file's way up</button></>}</div>
+              <button type="button" class="btn small" onClick={copyText}>Copy</button></div>
             <dl class="stats">
               <dt>Volume</dt><dd>{st.volume === null ? <span class="muted" title="Some edges belong to only one triangle, so the inside isn't closed off.">not closed</span> : formatVolume(st.volume, units)}</dd>
               <dt>Surface area</dt><dd>{formatArea(st.area, units)}</dd>
               <dt>Triangles</dt><dd>{st.triangles.toLocaleString('en-GB')}</dd>
             </dl>
-            {st.flipped && <div class="hint" style="color: var(--amber)">The faces point inwards (inside out). Sizes are right; some slicers will complain.</div>}
-          </section>
+          </Fold>
         )}
 
         {m.parts.length > 1 && (
