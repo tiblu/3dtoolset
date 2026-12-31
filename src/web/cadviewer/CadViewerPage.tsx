@@ -8,7 +8,7 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { LoadedDrawing, LoadedModel } from '../../core/cad/info.ts';
 import { reassumeDrawing, reassumeUnit, setPdfScale } from '../../core/cad/info.ts';
 import { circleFrom3, cornerAngle, distance, faceAngle, faceGap, unpackCircles, type Circle, type V3 } from '../../core/cad/measure.ts';
-import { curvedShape, faceCentre, faceSizes, faceTitle, moveCircle, moveFace, type FaceShape } from '../../core/cad/face.ts';
+import { curvedShape, faceCentre, faceSizes, faceTitle, moveCircle, moveFace, type FaceEdge, type FaceShape } from '../../core/cad/face.ts';
 import { compose, faceDown, IDENTITY, isIdentity, rotate, rotatePositions, type M3 } from '../../core/cad/orient.ts';
 import { partOfTri, partsByName } from '../../core/cad/parts.ts';
 import { extOf } from '../../core/cad/readers.ts';
@@ -461,6 +461,15 @@ export function CadViewerPage({ query }: { query: string }) {
     if (t === 'ground') { if (now === 'ground') { setTool(before.current); return; } before.current = now; }
     setTool(t);
   };
+  /** An edge of the held face, from its label. Clicked again it isn't added twice. */
+  const keepEdge = ({ path, arc }: FaceEdge) => {
+    const a = path[0], b = path[path.length - 1];
+    const near = (p: V3, q: V3) => distance(p, q).length < 1e-3;
+    if (measRef.current.some((m) => (arc ? m.kind === 'diameter' && near(m.c.center, arc.center) && Math.abs(m.c.radius - arc.radius) < 1e-3 : m.kind === 'distance' && near(m.a, a) && near(m.b, b)))) return;
+    if (arc) push({ id: nextId(), kind: 'diameter', c: arc, how: 'curved edge' });
+    else if (path.length === 2) push({ id: nextId(), kind: 'distance', a, b, how: 'edge of a face' });
+    else alertToast('This edge follows no single circle, so it can\'t be kept as a measurement.');
+  };
   const keepFace = () => { if (facePin) push({ id: nextId(), kind: 'face', ...facePin }); setFacePin(null); };
 
   const onClick = (s: Snap | null, shift: boolean) => {
@@ -806,7 +815,7 @@ export function CadViewerPage({ query }: { query: string }) {
         <div class="cv-overlay" ref={overlay} />
         {face && tool === 'face' && scene.current && (
           <FaceOverlay scene={scene.current} pick={face} pinned={!!facePin} units={units}
-            part={facePart >= 0 ? m.parts[facePart].name : null} onHide={() => hidePart(facePart)} onKeep={keepFace} onGround={() => standOn(face.shape)} onClose={() => setFacePin(null)} />
+            part={facePart >= 0 ? m.parts[facePart].name : null} onHide={() => hidePart(facePart)} onKeep={keepFace} onEdge={keepEdge} onGround={() => standOn(face.shape)} onClose={() => setFacePin(null)} />
         )}
         <div class="toolbar cv-toolbar">
           <div class="mode floating" role="toolbar" aria-label="Camera">

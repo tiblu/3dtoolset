@@ -12,6 +12,16 @@ import {
 } from './measure.ts';
 import { rotate, type M3 } from './orient.ts';
 
+/** One side of a flat face's outline. */
+export interface FaceEdge {
+  /** its length; along the curve for a curved one */
+  mm: number;
+  path: V3[];
+  /** the circle a curved edge follows, if it follows one */
+  arc?: Circle;
+  /** the face's size on that side, for a straight edge that runs along its length or width */
+  along?: number;
+}
 export interface FlatFace {
   kind: 'flat';
   area: number;
@@ -27,6 +37,8 @@ export interface FlatFace {
   bosses: Circle[];
   /** openings that aren't round */
   openings: number;
+  /** the sides of the outline, in order; none for a round one */
+  edges: FaceEdge[];
 }
 export interface RoundFace {
   kind: 'cylinder';
@@ -78,13 +90,13 @@ function flatShape(P: Float32Array, I: Uint32Array, nb: Int32Array, r: FaceRegio
   const e1 = norm(cross(wound, Math.abs(wound[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0])), e2 = cross(wound, e1);
   const flat = (i: number): [number, number] => { const d = sub(vtx(P, i), r.point); return [dot(d, e1), dot(d, e2)]; };
   const at = (x: number, y: number): V3 => plus(plus(r.point, e1, x), e2, y);
-  const loops = outlineLoops(I, nb, r.tris).map(({ ids, beyond }) => {
+  const loops = outlineLoops(I, nb, r.tris).map(({ ids, beyond, closed }) => {
     const pts = ids.map(flat);
     let a = 0;
     pts.forEach(([x, y], i) => { const [p, q] = pts[(i + 1) % pts.length]; a += (x * q - p * y) / 2; });
     // what is across the edge stands up from the face, or goes down into it
     const up = beyond >= 0 && corners(P, I, beyond).reduce((h, p) => h + dot(sub(p, r.point), normal), 0) > 1e-3;
-    return { ids, pts, area: a, up };
+    return { ids, pts, area: a, up, closed };
   }).sort((a, b) => Math.abs(b.area) - Math.abs(a.area));
   const outer = loops[0];
   const holes: Circle[] = [], bosses: Circle[] = [];
@@ -96,18 +108,116 @@ function flatShape(P: Float32Array, I: Uint32Array, nb: Int32Array, r: FaceRegio
   }
   const base = { kind: 'flat' as const, area: r.area, normal, holes, bosses, openings };
   const ring = outer && loopCircle(P, outer.ids);
-  if (ring) return { ...base, centre: ring.center, u: e1, v: e2, lu: ring.radius * 2, lv: ring.radius * 2, outline: 'round' };
+  if (ring) return { ...base, centre: ring.center, u: e1, v: e2, lu: ring.radius * 2, lv: ring.radius * 2, outline: 'round', edges: [] };
   const box = smallestRectangle(outer?.pts ?? r.tris.flatMap((t) => [0, 1, 2].map((k) => flat(I[t * 3 + k]))));
   const [c, s] = [Math.cos(box.angle), Math.sin(box.angle)];
   const full = Math.abs(outer?.area ?? 0) > box.lu * box.lv * 0.999;
-  return {
-    ...base, centre: at(box.x, box.y), lu: box.lu, lv: box.lv, outline: full ? 'rectangle' : 'other',
-    u: plus([e1[0] * c, e1[1] * c, e1[2] * c], e2, s), v: plus([-e1[0] * s, -e1[1] * s, -e1[2] * s], e2, c),
+  const u = plus([e1[0] * c, e1[1] * c, e1[2] * c], e2, s), v = plus([-e1[0] * s, -e1[1] * s, -e1[2] * s], e2, c);
+  const edges = outer?.closed ? outlineEdges(outer.ids.map((i) => vtx(P, i)), outer.pts) : [];
+  for (const e of edges) {
+    if (e.path.length > 2) continue;
+    const d = sub(e.path[1], e.path[0]), du = Math.abs(dot(d, u)), dv = Math.abs(dot(d, v));
+    if (Math.max(du, dv) > e.mm * 0.99) e.along = du > dv ? box.lu : box.lv;
+  }
+  return { ...base, centre: at(box.x, box.y), lu: box.lu, lv: box.lv, outline: full ? 'rectangle' : 'other', u, v, edges };
+}
+
+/** Sharper than this, two lines meet at a corner; a curve cut into lines turns less at each. */
+const BEND = (31 * Math.PI) / 180;
+
+/**
+ * The sides of a closed outline, given in 3D and in the plane. Lines that go straight on count
+ * as one, and the short lines a curve was cut into are put together again.
+ */
+function outlineEdges(path: V3[], flat: [number, number][]): FaceEdge[] {
+  type P2 = [number, number];
+  const gap = (a: P2, b: P2) => Math.hypot(b[0] - a[0], b[1] - a[1]);
+  const turn = (a: P2, b: P2, c: P2) => {
+    const x = b[0] - a[0], y = b[1] - a[1], p = c[0] - b[0], q = c[1] - b[1];
+    return Math.atan2(x * q - y * p, x * p + y * q);
   };
+  // start at the point furthest from the middle: it is never halfway along a straight side
+  const mx = flat.reduce((s, p) => s + p[0], 0) / flat.length, my = flat.reduce((s, p) => s + p[1], 0) / flat.length;
+  let first = 0;
+  flat.forEach((p, i) => { if (gap(p, [mx, my]) > gap(flat[first], [mx, my]) + 1e-6) first = i; });
+  const order = flat.map((_, i) => (first + i) % flat.length).filter((i, k, l) => gap(flat[i], flat[l[(k + 1) % l.length]]) > 1e-5);
+  const n0 = order.length;
+  if (n0 < 3) return [];
+  const at = (k: number) => flat[order[k % n0]];
+
+  // the ends of the straight lines
+  let ids: number[] = [order[0]];
+  for (let k = 1, from = 0; k < n0; k++) {
+    const a = at(from), p = at(k), b = at(k + 1), l = gap(a, b);
+    let straight = l > 0 && (Math.abs(turn(at(k - 1), p, b)) < 0.0035 || Math.min(gap(at(k - 1), p), gap(p, b)) < 0.02);
+    for (let i = from + 1, step = Math.max(1, (k - from) >> 5); straight && i <= k; i += step) {
+      const q = at(i);
+      straight = Math.abs((b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0])) / l < 1e-3;
+    }
+    if (!straight) { ids.push(order[k]); from = k; }
+  }
+  const n = ids.length;
+  if (n < 3) return [];
+  // start where one side surely ends: at the sharpest corner, or else where a curve meets a long line
+  const pick = (list: number[]) => {
+    let best = 0, most = -1;
+    list.forEach((_, i) => {
+      const [a, b, c] = [list[(i + n - 1) % n], list[i], list[(i + 1) % n]].map((x) => flat[x]);
+      const t = Math.abs(turn(a, b, c)), l = gap(a, b), m = gap(b, c), v = t > BEND ? 1e9 + t : Math.max(l, m) / Math.min(l, m);
+      if (v > most) { most = v; best = i; }
+    });
+    return best;
+  };
+  const s0 = pick(ids);
+  ids = [...ids.slice(s0), ...ids.slice(0, s0)];
+  const pt = (k: number) => flat[ids[k % n]], line = (k: number) => gap(pt(k), pt(k + 1));
+  /** line k + 1 could go on along the same curve as line k */
+  const smooth = (k: number) => k + 1 < n && Math.abs(turn(pt(k), pt(k + 1), pt(k + 2))) < BEND && Math.max(line(k), line(k + 1)) < 3 * Math.min(line(k), line(k + 1));
+
+  const out: FaceEdge[] = [];
+  const points = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => path[ids[(from + i) % n]]);
+  const sum = (from: number, to: number) => { let l = 0; for (let k = from; k < to; k++) l += line(k); return l; };
+  for (let k = 0; k < n;) {
+    let end = k + 1;
+    while (smooth(end - 1)) end++;
+    // lines k to end - 1 bend gently: arcs, one after another, or some other curve
+    const arcs: { from: number; to: number; arc: Circle | null }[] = [];
+    for (let i = k; i < end;) {
+      let to = i + 1, arc: Circle | null = null;
+      if (i + 3 <= end) {
+        const p = points(i, end), side = Math.sign(turn(pt(i), pt(i + 1), pt(i + 2)));
+        const fits = (m: number) => {
+          const c = circleFrom3(p[0], p[m >> 1], p[m]);
+          return c && p.slice(0, m + 1).every((q) => Math.abs(len(sub(q, c.center)) - c.radius) < 1e-3 + c.radius * 5e-4) ? c : null;
+        };
+        const bends = (m: number) => Math.sign(turn(pt(i + m - 2), pt(i + m - 1), pt(i + m))) === side;
+        for (let m = 3; m <= end - i && bends(m); m++) { const c = fits(m); if (!c) break; arc = c; to = i + m; }
+      }
+      arcs.push({ from: i, to, arc });
+      i = to;
+    }
+    if (arcs.filter((a) => !a.arc).length > 2) out.push({ mm: sum(k, end), path: points(k, end) });
+    else for (const { from, to, arc } of arcs) {
+      if (!arc) { out.push({ mm: line(from), path: points(from, to) }); continue; }
+      let sweep = 0;
+      for (let i = from; i < to; i++) sweep += 2 * Math.asin(Math.min(1, line(i) / 2 / arc.radius));
+      out.push({ mm: sweep * arc.radius, path: points(from, to), arc });
+    }
+    k = end;
+  }
+  return out;
+}
+
+/**
+ * The edges to give a length of their own: not those that say the same as the face's length or
+ * width on that side. `shown` is the text a length gets, so that the same means the same to read.
+ */
+export function ownEdges(s: FaceShape, shown: (mm: number) => string): FaceEdge[] {
+  return s.kind === 'flat' ? s.edges.filter((e) => e.along === undefined || shown(e.mm) !== shown(e.along)) : [];
 }
 
 /** The edges around a set of triangles, joined into closed loops of vertices, each with a triangle across it (-1: none). */
-function outlineLoops(I: Uint32Array, nb: Int32Array, tris: number[]): { ids: number[]; beyond: number }[] {
+function outlineLoops(I: Uint32Array, nb: Int32Array, tris: number[]): { ids: number[]; beyond: number; closed: boolean }[] {
   const inside = new Set(tris);
   const next = new Map<number, [to: number, beyond: number][]>();
   for (const t of tris) for (let k = 0; k < 3; k++) {
@@ -116,7 +226,7 @@ function outlineLoops(I: Uint32Array, nb: Int32Array, tris: number[]): { ids: nu
     const u = I[t * 3 + k], v = I[t * 3 + ((k + 1) % 3)];
     const l = next.get(u); if (l) l.push([v, w]); else next.set(u, [[v, w]]);
   }
-  const out: { ids: number[]; beyond: number }[] = [];
+  const out: { ids: number[]; beyond: number; closed: boolean }[] = [];
   for (const [start, l] of next) while (l.length) {
     const loop = [start];
     let [v, beyond] = l.pop()!;
@@ -126,7 +236,7 @@ function outlineLoops(I: Uint32Array, nb: Int32Array, tris: number[]): { ids: nu
       if (!n?.length) break;
       [v] = n.pop()!;
     }
-    if (loop.length > 2) out.push({ ids: loop, beyond });
+    if (loop.length > 2) out.push({ ids: loop, beyond, closed: v === start });
   }
   return out;
 }
@@ -477,7 +587,7 @@ export function curvedShape(P: Float32Array, I: Uint32Array, tris: number[]): Cu
 export function moveFace<S extends FlatFace | RoundFace>(s: S, m: M3, f = 1): S {
   const p = (a: V3): V3 => { const r = rotate(m, a); return [r[0] * f, r[1] * f, r[2] * f]; };
   const area = s.area * f * f;
-  if (s.kind === 'flat') return { ...s, area, normal: rotate(m, s.normal), centre: p(s.centre), u: rotate(m, s.u), v: rotate(m, s.v), lu: s.lu * f, lv: s.lv * f, holes: s.holes.map((c) => moveCircle(c, m, f)), bosses: s.bosses.map((c) => moveCircle(c, m, f)) };
+  if (s.kind === 'flat') return { ...s, area, normal: rotate(m, s.normal), centre: p(s.centre), u: rotate(m, s.u), v: rotate(m, s.v), lu: s.lu * f, lv: s.lv * f, holes: s.holes.map((c) => moveCircle(c, m, f)), bosses: s.bosses.map((c) => moveCircle(c, m, f)), edges: s.edges.map((e) => ({ mm: e.mm * f, path: e.path.map(p), ...(e.arc && { arc: moveCircle(e.arc, m, f) }), ...(e.along !== undefined && { along: e.along * f }) })) };
   return { ...s, area, radius: s.radius * f, from: p(s.from), to: p(s.to), mid: rotate(m, s.mid) };
 }
 

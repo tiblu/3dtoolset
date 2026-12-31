@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import Module, { type Manifold as Solid, type ManifoldToplevel } from 'manifold-3d';
 import type { OcctModule } from '../src/core/cad/brep.ts';
-import { faceDims, faceSizes, faceTitle, measureFace, moveFace, type FaceMesh, type FaceShape, type FlatFace } from '../src/core/cad/face.ts';
+import { faceDims, faceSizes, faceTitle, measureFace, moveFace, ownEdges, type FaceMesh, type FaceShape, type FlatFace } from '../src/core/cad/face.ts';
 import { loadModel, type LoadedModel } from '../src/core/cad/info.ts';
 import { cross, dot, len, measureData, sub, unpackCircles, vtx, type V3 } from '../src/core/cad/measure.ts';
 import { triNormal } from '../src/core/cad/mesh.ts';
@@ -148,6 +148,84 @@ describe('other faces of meshes', () => {
   it('a right triangle is measured along its legs', () => {
     const m = fromSolid(wasm.CrossSection.ofPolygons([[[0, 0], [40, 0], [0, 30]]]).rotate(17).extrude(5));
     expect(sizes(click(m, [10, 10, 50], [10, 11, 0]).shape)).toEqual(['Length 40.0', 'Width 30.0']);
+  });
+});
+
+describe('edges of a flat face', () => {
+  const top = (pts: [number, number][], r: V3 = [0, 0, 0]) => {
+    const m = fromSolid(new wasm.CrossSection([pts]).extrude(10).rotate(r));
+    // the face with the most area is the outline's
+    let best: FaceShape | null = null;
+    for (let t = 0; t < m.indices.length / 3; t++) { const s = measureFace(m, t, [300, 400, 5000]).shape; if (s.kind === 'flat' && (!best || s.area > best.area + 1e-3)) best = s; }
+    return best as FlatFace;
+  };
+  const own = (s: FaceShape, digits = 2) => ownEdges(s, (v) => v.toFixed(digits)).map((e) => `${e.arc ? `R${e.arc.radius.toFixed(2)} ` : ''}${e.mm.toFixed(digits)}`).sort();
+  const PANEL: [number, number][] = [[0, 0], [689.6, 0], [399.76, 754.71], [134.5, 754.71]];
+
+  it('a tapered panel: the sloped sides and the short one, not the side that is the width', () => {
+    for (const r of [[0, 0, 0], [90, 0, 0], [25, 40, 30]] as V3[]) {
+      const s = top(PANEL, r);
+      expect(sizes(s)[0]).toMatch(/754\.7|689\.6/);
+      expect(s.edges).toHaveLength(4);
+      expect(own(s)).toEqual(['265.26', '766.60', '808.45']);
+    }
+  });
+  it('a rectangle has none', () => {
+    const s = top([[0, 0], [60, 0], [60, 40], [0, 40]]);
+    expect(s.edges).toHaveLength(4);
+    expect(own(s)).toEqual([]);
+  });
+  it('a slope too slight to read is the same as the overall size', () => {
+    const s = top([[0, 0], [60, 0], [60, 100], [0.5, 100]]);
+    expect(own(s, 0)).toEqual([]);
+    expect(own(s, 3)).toEqual(['100.001', '59.500']);
+  });
+  it('a right triangle: only the long side', () => {
+    expect(own(top([[0, 0], [30, 0], [0, 40]]))).toEqual(['50.00']);
+  });
+  it('points along a straight side do not cut it up', () => {
+    // a rib on the side leaves corners along the edge of the top face
+    const { Manifold } = wasm;
+    const m = fromSolid(new wasm.CrossSection([PANEL]).extrude(10).add(Manifold.cube([40, 20, 4]).translate([200, -15, 6])).add(Manifold.cube([40, 20, 4]).translate([400, -15, 2])));
+    const s = click(m, [300, 300, -900], [300, 300, 0]).shape as FlatFace;
+    expect(s.edges).toHaveLength(4);
+    expect(own(s)).toEqual(['265.26', '766.60', '808.45']);
+  });
+  it('rounded corners are arcs with a radius, coarse or fine', () => {
+    for (const n of [12, 48, 360]) {
+      const s = click(fromSolid(wasm.CrossSection.square([50, 30], true).offset(5, 'Round', 2, n).extrude(20)), [0, 0, 100], [1, 1, 0]).shape as FlatFace;
+      expect(own(s)).toEqual(['30.00', '30.00', '50.00', '50.00', ...Array(4).fill('R5.00 7.85')]);
+    }
+  });
+  it('a slot has two straight sides and two half circles', () => {
+    const s = click(fromSolid(wasm.CrossSection.square([40, 0.001], true).offset(5, 'Round', 2, 64).extrude(6)), [0, 0, 100], [1, 1, 0]).shape as FlatFace;
+    expect(s.edges.filter((e) => !e.arc && e.mm > 1).map((e) => e.mm.toFixed(1))).toEqual(['40.0', '40.0']);
+    expect(s.edges.filter((e) => e.arc).reduce((a, e) => a + e.mm, 0)).toBeCloseTo(10 * Math.PI, 1);
+  });
+  it('an ellipse is one curve', () => {
+    const s = click(fromSolid(wasm.CrossSection.circle(10, 96).scale([3, 1]).extrude(5)), [0, 0, 100], [1, 1, 0]).shape as FlatFace;
+    expect(s.edges).toHaveLength(1);
+    expect(s.edges[0].arc).toBeUndefined();
+    expect(s.edges[0].mm).toBeCloseTo(133.65, 0);
+  });
+  it('corners cut at 45 degrees stay straight edges', () => {
+    const s = top([[5, 0], [55, 0], [60, 5], [60, 35], [55, 40], [5, 40], [0, 35], [0, 5]]);
+    expect(own(s)).toEqual(['30.00', '30.00', '50.00', '50.00', ...Array(4).fill('7.07')]);
+  });
+  it('the notched face of the design', () => {
+    const s = top([[0, 0], [120, 0], [120, 30], [100, 50], [100, 80], [70, 80], [70, 62], [50, 62], [50, 80], [15, 80], [0, 65]]);
+    expect(s.edges).toHaveLength(11);
+    expect(own(s)).toHaveLength(10); // the bottom is the length
+    expect(own(s)).toContain('28.28');
+  });
+  it('edges in a STEP file, and after a turn and a change of units', () => {
+    const m = forViewer(loadModel('flange.step', new Uint8Array(readFileSync('test/fixtures/flange.step')), 'mm', occt));
+    expect(own(click(m, [30, 5, 200], [30, 5, 0]).shape)).toEqual([]);
+    const s = moveFace(top(PANEL), faceDown([1, 0, 0], [0, 1, 0]), 25.4);
+    const got = ownEdges(s, (v) => v.toFixed(2)).map((e) => e.mm / 25.4).sort((a, b) => a - b);
+    [265.26, 766.6, 808.45].forEach((v, i) => expect(got[i]).toBeCloseTo(v, 2));
+    expect(got).toHaveLength(3);
+    for (const e of s.edges) expect(len(sub(e.path[1], e.path[0]))).toBeCloseTo(e.mm, 3);
   });
 });
 

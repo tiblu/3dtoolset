@@ -462,6 +462,11 @@ dialog td:first-child { width: 40%; }
 .cv-face .part-card.pinned { pointer-events: auto; border-color: var(--accent); }
 .cv-face .part-card dl > div { min-height: 28px; gap: 12px; }
 .cv-face .part-card dd { white-space: nowrap; }
+.part-dim polyline.edge { stroke: #fff; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; fill: none; }
+.part-dim polyline.edge.hot { stroke-width: 6; }
+.part-dim-label.edge { pointer-events: auto; cursor: pointer; background: var(--accent-tint); border-color: var(--on-accent); color: var(--on-accent); }
+.part-dim-label.edge.hot { z-index: 4; box-shadow: 0 0 0 2px #fff; }
+.cv-face .part-card dl > div.edge.hot { background: var(--raised); }
 .part-card .acts { display: flex; gap: 8px; border-top: 1px solid var(--border); padding-top: 10px; }
 .part-card .acts .btn { flex: 1 1 auto; }
 .cv-banner { position: absolute; z-index: 6; top: 72px; left: 50%; transform: translateX(-50%); width: min(560px, calc(100% - 32px)); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45); }
