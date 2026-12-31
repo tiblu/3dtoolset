@@ -796,7 +796,7 @@ export function CadViewerPage({ query }: { query: string }) {
               ))}
             </ul>
           ) : <p class="note" style="margin: 0">No measurements yet. Click a face and Keep it, or pick Distance (M) and click two points.</p>}
-          <div class="drawer-note">Measurements are kept while the file is open and copied with Copy. Changing units re-labels them; nothing is re-measured.</div>
+          <div class="drawer-note">Click a measurement's label to pick it; Del removes it. Measurements are kept while the file is open and copied with Copy. Changing units re-labels them; nothing is re-measured.</div>
         </section>
         {input}
       </aside>

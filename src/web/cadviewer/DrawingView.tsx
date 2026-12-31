@@ -470,7 +470,7 @@ export function DrawingView({ loaded, file, units, unitsPanel, openPicker, input
               ))}
             </ul>
           ) : <p class="note" style="margin: 0">No measurements yet. Pick Distance (M) and click two points on the drawing.</p>}
-          <div class="drawer-note">Lengths, radii and areas come from the exact arcs and lines in the file. Changing units re-labels them; nothing is re-measured.</div>
+          <div class="drawer-note">Click a measurement's label to pick it; Del removes it. Lengths, radii and areas come from the exact arcs and lines in the file. Changing units re-labels them; nothing is re-measured.</div>
         </section>
         {input}
       </aside>
