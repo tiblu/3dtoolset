@@ -15,9 +15,8 @@ import { alertToast } from '../app.tsx';
 import { FullViewButton } from '../fullview.tsx';
 import { PlanView, type Mark2, type Snap2 } from './plan.ts';
 
-type Tool = 'select' | 'distance' | 'radius' | 'angle' | 'path' | 'calibrate';
+type Tool = 'distance' | 'radius' | 'angle' | 'path' | 'calibrate';
 const TOOLS: [Tool, string, string, string][] = [
-  ['select', 'Select', 'S', 'Drag to move, wheel to zoom. Click a measurement\'s label to pick it; Del removes it.'],
   ['distance', 'Distance', 'M', 'Click two points. Snaps to ends, middles, centres and crossings.'],
   ['radius', 'Radius', 'R', 'Click an arc or a circle. Shows R, Ø and the centre.'],
   ['angle', 'Angle', 'A', 'Click two straight lines, or three points with the corner in the middle.'],
@@ -170,7 +169,7 @@ export function DrawingView({ loaded, file, units, unitsPanel, openPicker, input
   };
 
   const tipFor = (s: Snap2 | null, t: Tool): string => {
-    if (!s || t === 'select') return '';
+    if (!s) return '';
     const u = unitsRef.current, p = pending.current;
     if (t === 'radius') return s.circle ? `${s.kind === 'centre' ? 'Centre' : d.shapes[s.shape].kind === 'circle' ? 'Circle' : 'Arc'} · R ${formatLength(s.circle.r, u)}` : s.shape >= 0 ? 'Not an arc' : '';
     if (t === 'path') { if (s.shape < 0) return ''; const sh = d.shapes[s.shape]; return `${describeShape(s.shape)} · ${formatLength(shapeLength(sh), u)}`; }
@@ -199,7 +198,7 @@ export function DrawingView({ loaded, file, units, unitsPanel, openPicker, input
     const t = toolRef.current;
     const r = v.top.getBoundingClientRect();
     setCursor(v.toWorld(e.clientX - r.left, e.clientY - r.top));
-    v.hover = t === 'select' ? null : s;
+    v.hover = s;
     v.tip = tipFor(s, t);
     v.hoverShape = (t === 'path' || (t === 'radius' && s?.circle) || (t === 'angle' && s && isStraight(s) && (!pending.current.length || pending.current[0].kind === 'on'))) && s && s.shape >= 0 ? [s.shape] : [];
     v.pendingPts = pending.current.map((p) => p.p);
@@ -209,7 +208,6 @@ export function DrawingView({ loaded, file, units, unitsPanel, openPicker, input
 
   const onClick = (s: Snap2 | null, shift: boolean) => {
     const t = toolRef.current;
-    if (t === 'select') { setSelected(null); return; }
     if (!s) return;
     const p = pending.current;
     const done = () => { pending.current = []; setPendingN(0); };

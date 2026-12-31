@@ -44,10 +44,9 @@ function linkOptions(query: string): LinkOptions {
   if (Number(q.get('scale')) > 0) o.scale = Number(q.get('scale'));
   return o;
 }
-type Tool = 'face' | 'select' | 'distance' | 'diameter' | 'angle' | 'area' | 'ground';
+type Tool = 'face' | 'distance' | 'diameter' | 'angle' | 'area' | 'ground';
 const TOOLS: [Tool, string, string, string][] = [
   ['face', 'Face', 'I', 'Point at a face to see its size: length and width, hole or boss diameter, edge radius. Click to hold it.'],
-  ['select', 'Select', 'S', 'Turn the part and pick a measurement: click its label. Del removes it.'],
   ['distance', 'Distance', 'M', 'Click two points, edges or faces. Two parallel faces give their gap: wall thickness.'],
   ['diameter', 'Diameter', 'D', 'Click a round edge, or three points on a curve. Shows Ø, R and the centre.'],
   ['angle', 'Angle', 'A', 'Click two flat faces, or three points with the corner in the middle.'],
@@ -393,7 +392,6 @@ export function CadViewerPage({ query }: { query: string }) {
     if (t === 'diameter' && s.circle) return `Round edge · Ø ${formatLength(s.circle.radius * 2, u)}`;
     if (t === 'diameter' && s.kind === 'centre' && s.circle) return `Circle centre · Ø ${formatLength(s.circle.radius * 2, u)}`;
     if (t === 'area' && s.tri >= 0) return loadedRef.current?.mesh.faces ? 'Face · click to measure its area' : 'Flat face · click to measure';
-    if (t === 'select') return '';
     return SNAP_NAMES[s.kind];
   };
 
@@ -420,7 +418,7 @@ export function CadViewerPage({ query }: { query: string }) {
     }
     const cyl = t === 'diameter' && s && !s.circle && !pending.current.length ? cylinderAt(s) : null;
     sc.setHover(s, pending.current.map((p) => p.point), t === 'diameter' ? (s?.circle ?? cyl) : null,
-      t === 'select' ? '' : cyl ? `Cylindrical face · Ø ${formatLength(cyl.radius * 2, unitsRef.current)}` : hoverTip(s));
+      cyl ? `Cylindrical face · Ø ${formatLength(cyl.radius * 2, unitsRef.current)}` : hoverTip(s));
     // flat face under the cursor, for Area and for Angle's faces
     const wantFace = (t === 'area' || (t === 'angle' && (!pending.current.length || pending.current[0].kind === 'face'))) && s && s.kind === 'face';
     const lh = lastHover.current;
@@ -467,7 +465,6 @@ export function CadViewerPage({ query }: { query: string }) {
 
   const onClick = (s: Snap | null, shift: boolean) => {
     const t = toolRef.current;
-    if (t === 'select') { setSelected(null); return; }
     if (t === 'face') { setFacePin(s && s.tri >= 0 ? scene.current!.measureFace(s.tri) : null); return; }
     if (!s) return;
     if (t === 'ground') { if (s.tri >= 0) standOn(scene.current!.measureFace(s.tri).shape); return; }
@@ -867,7 +864,7 @@ export function CadViewerPage({ query }: { query: string }) {
         <div class={`cv-bottom${face && tool === 'face' ? ' under-card' : ''}`}>
           <div class="cv-hint floating" role="status">
             <div><b>{curTool[1]}</b> <span class="muted">{pendingHint ?? curTool[3]}</span></div>
-            {tool !== 'select' && tool !== 'face' && tool !== 'ground' && st.triangles > 0 && (
+            {tool !== 'face' && tool !== 'ground' && st.triangles > 0 && (
               <div class="chips muted">Snaps to <span class="chip">Corner</span><span class="chip">Edge</span><span class="chip">Circle centre</span><span class="chip">Face</span>
                 <span>· hold Alt to place freely · Esc cancels</span></div>
             )}
